@@ -4,6 +4,19 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.117.1] - 2026-12-01
+
+**Fix: label the UDP services that had a probe payload but no name.** The Kali
+v0.117.0 validation (T4) flagged echo/chargen/route scanning fine but printing
+`unknown` in the SERVICE column. Six ports that `udp_scan.rs` sends a tailored
+payload to never got a `ports::service_name` label — the payload and the label
+must pair. Added: 7 echo, 19 chargen, 520 route (RIP), 3478 stun, 5351 nat-pmp,
+5683 coap. Pure label data; no scan/detection change. 732 unit (+1) + 4
+integration tests.
+
+(The same report's note that `--cpe-out` "requires --experimental-confirm" is a
+misread of the maturity matrix: the flag is ungated/production — no change.)
+
 ## [0.117.0] - 2026-11-28
 
 **Output fidelity.** The machine/file outputs silently dropped most of what a

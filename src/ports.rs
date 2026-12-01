@@ -187,6 +187,15 @@ pub fn service_name(port: u16) -> Option<&'static str> {
         10255 => Some("kubelet-ro"),
         61616 => Some("activemq"),     // OpenWire (CVE-2023-46604 RCE)
         62078 => Some("iphone-sync"),  // iOS lockdownd
+        // ── v0.117.1: UDP services that already had a probe payload in
+        //    udp_scan.rs but no SERVICE label, so they printed "unknown"
+        //    (Kali v0.117.0 report, T4) — the payload and the name must pair ──
+        7 => Some("echo"),
+        19 => Some("chargen"),
+        520 => Some("route"),          // RIP
+        3478 => Some("stun"),
+        5351 => Some("nat-pmp"),
+        5683 => Some("coap"),
         _ => None,
     }
 }
@@ -283,6 +292,18 @@ mod tests {
         assert_eq!(service_name(61616), Some("activemq"));
         assert_eq!(service_name(3260), Some("iscsi"));
         assert_eq!(service_name(5601), Some("kibana"));
+    }
+
+    #[test]
+    fn udp_payload_ports_have_service_labels() {
+        // Every UDP port with a probe payload must also carry a label — else
+        // it scans fine but prints "unknown" (Kali v0.117.0 T4 finding).
+        for (p, name) in [
+            (7u16, "echo"), (19, "chargen"), (520, "route"),
+            (3478, "stun"), (5351, "nat-pmp"), (5683, "coap"),
+        ] {
+            assert_eq!(service_name(p), Some(name), "UDP port {p} label");
+        }
     }
 
     #[test]
