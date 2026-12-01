@@ -57,7 +57,7 @@ pub fn print_guide() {
     line("--host-timeout SEC    Abbandona host dopo N secondi (--sT e scan raw --sS/…, 0=off)");
     line("--stats-every SEC     Stampa progress ogni N secondi durante lo scan");
     line("--data-string STR     Payload ASCII custom sui pacchetti raw");
-    line("--data-hex HEX        Payload hex custom sui pacchetti raw");
+    line("--data-hex/--data HEX Payload hex custom sui pacchetti raw (0x… ok; --data = nmap)");
     line("--script-arg K=V      Argomento per gli script Rhai (ripetibile)");
     line("--list-scans          Lista le scansioni nel db SQLite e esce");
     line("--open                Mostra solo le porte aperte (anche con -v)");

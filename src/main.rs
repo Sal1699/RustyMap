@@ -4296,6 +4296,27 @@ async fn run_udp(
 ///   - `lsrr 10.0.0.1,…`  → loose source routing (option 131)
 ///   - `ssrr 10.0.0.1,…`  → strict source routing (option 137)
 ///   - hex string `0704...` (any length, will be NOP-padded to multiple of 4)
+/// Parse a `--data-hex`/`--data` blob into raw payload bytes. Tolerates
+/// whitespace and an optional `0x`/`0X` prefix (nmap accepts `--data
+/// 0xdeadbeef`). Errors on odd length or a non-hex digit.
+fn parse_data_hex(h: &str) -> Result<Vec<u8>> {
+    let mut cleaned: String = h.chars().filter(|c| !c.is_whitespace()).collect();
+    if let Some(rest) = cleaned.strip_prefix("0x").or_else(|| cleaned.strip_prefix("0X")) {
+        cleaned = rest.to_string();
+    }
+    if !cleaned.len().is_multiple_of(2) {
+        return Err(anyhow!("--data/--data-hex needs an even number of hex digits"));
+    }
+    let mut bytes = Vec::with_capacity(cleaned.len() / 2);
+    for i in (0..cleaned.len()).step_by(2) {
+        bytes.push(
+            u8::from_str_radix(&cleaned[i..i + 2], 16)
+                .map_err(|_| anyhow!("invalid hex byte at offset {}", i))?,
+        );
+    }
+    Ok(bytes)
+}
+
 fn parse_ip_options(spec: &str) -> Result<Vec<u8>> {
     let s = spec.trim().to_lowercase();
     let mut bytes: Vec<u8> = if let Some(rest) = s.strip_prefix("lsrr ") {
@@ -4442,18 +4463,7 @@ fn build_evasion_config(args: &Cli) -> Result<evasion::EvasionConfig> {
         cfg.data_payload = s.as_bytes().to_vec();
     }
     if let Some(h) = &args.data_hex {
-        let cleaned: String = h.chars().filter(|c| !c.is_whitespace()).collect();
-        if !cleaned.len().is_multiple_of(2) {
-            return Err(anyhow!("--data-hex needs an even number of hex digits"));
-        }
-        let mut bytes = Vec::with_capacity(cleaned.len() / 2);
-        for i in (0..cleaned.len()).step_by(2) {
-            bytes.push(
-                u8::from_str_radix(&cleaned[i..i + 2], 16)
-                    .map_err(|_| anyhow!("invalid hex byte at {}", i))?,
-            );
-        }
-        cfg.data_payload = bytes;
+        cfg.data_payload = parse_data_hex(h)?;
     }
     if let Some(s) = &args.source_spoof {
         let ip: std::net::Ipv4Addr = s
@@ -4525,4 +4535,33 @@ fn build_evasion_config(args: &Cli) -> Result<evasion::EvasionConfig> {
     }
 
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_hex_parses_plain_and_0x() {
+        assert_eq!(parse_data_hex("deadbeef").unwrap(), vec![0xde, 0xad, 0xbe, 0xef]);
+        assert_eq!(parse_data_hex("0xDEADBEEF").unwrap(), vec![0xde, 0xad, 0xbe, 0xef]);
+        assert_eq!(parse_data_hex("de ad be ef").unwrap(), vec![0xde, 0xad, 0xbe, 0xef]);
+        assert_eq!(parse_data_hex("").unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn data_hex_rejects_bad_input() {
+        assert!(parse_data_hex("abc").is_err()); // odd length
+        assert!(parse_data_hex("zz").is_err()); // non-hex
+    }
+
+    #[test]
+    fn data_alias_parses_like_data_hex() {
+        // nmap-compatible `--data` resolves to the same field as `--data-hex`.
+        use clap::Parser;
+        let a = crate::cli::Cli::try_parse_from(["rustymap", "--data", "0xcafe", "127.0.0.1"]).unwrap();
+        assert_eq!(a.data_hex.as_deref(), Some("0xcafe"));
+        let b = crate::cli::Cli::try_parse_from(["rustymap", "--data-hex", "cafe", "127.0.0.1"]).unwrap();
+        assert_eq!(b.data_hex.as_deref(), Some("cafe"));
+    }
 }

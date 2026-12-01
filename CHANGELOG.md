@@ -4,6 +4,15 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.119.0] - 2026-12-01
+
+**Roadmap #4 — nmap-compatible `--data`.** RustyMap already injected a raw hex
+payload via `--data-hex`; nmap spells it `--data`. Added `--data` as a visible
+alias and made the parser tolerate a `0x`/`0X` prefix (so `--data 0xdeadbeef`
+works like nmap). Extracted the parse into a tested `parse_data_hex` helper.
+No behaviour change to existing flags. 735 rustymap unit (+3) + the companion
+bins + 4 integration.
+
 ## [0.118.0] - 2026-12-01
 
 **Companion tools: `rustyping` + `rustycap`.** Native, self-contained

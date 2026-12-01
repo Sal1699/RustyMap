@@ -932,8 +932,9 @@ pub struct Cli {
     #[arg(long = "data-string", value_name = "STR")]
     pub data_string: Option<String>,
 
-    /// Append this hex blob as payload on probe packets (e.g. deadbeef)
-    #[arg(long = "data-hex", value_name = "HEX")]
+    /// Append this hex blob as payload on probe packets (e.g. deadbeef or
+    /// 0xdeadbeef). `--data` is the nmap-compatible alias.
+    #[arg(long = "data-hex", visible_alias = "data", value_name = "HEX")]
     pub data_hex: Option<String>,
 
     /// Pass an argument to Rhai scripts (e.g. --script-arg key=val, repeatable)
