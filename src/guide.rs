@@ -607,6 +607,12 @@ pub fn print_guide() {
     example("rustymap --update-exploit-refs");
     example("rustymap --inspect-exploit-cache CVE-2024-6387");
 
+    section("TOOL COMPAGNI (binari separati, build insieme a rustymap)");
+    line("rustyping HOST        Probe/latenza TCP-connect o --udp (nping-style)");
+    line("                      -p PORTA -c N --delay/--timeout MS; stats loss+rtt");
+    line("rustycap HOST PORT    Relay dati TCP/UDP connect; `-l [PORTA]` = listen;");
+    line("                      -u UDP, -v verbose, --hex dump (ncat-style)");
+
     section("ALTRO");
     line("--help                Help breve (clap)");
     line("--guide               Questa guida estesa");

@@ -4,6 +4,36 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.118.0] - 2026-12-01
+
+**Companion tools: `rustyping` + `rustycap`.** Native, self-contained
+equivalents of nping and ncat, built as two extra binaries in the crate
+(`cargo build --release` now produces `rustymap`, `rustyping`, `rustycap`).
+Both are portable and unprivileged (no raw sockets), so they behave the same
+on Windows and Linux without root. 746 unit across the 3 bins (732 rustymap +
+5 rustyping + 9 rustycap) + 4 integration tests.
+
+### Added — `rustyping` (nping-style probe / latency)
+- TCP connect-probe (default) and UDP probe (`--udp`), with `-p` port, `-c`
+  count, `--delay`, `--timeout`, UDP `--data`.
+- Per-probe state (open/reply · refused · no-response) + RTT, and a
+  `ping`-style summary (sent/received/loss, rtt min/avg/max). Exit 0 if the
+  host answered at least once, else 1.
+
+### Added — `rustycap` (ncat-style data relay)
+- TCP and UDP (`-u`), connect or listen (`-l`), with ncat-shaped arguments
+  (`rustycap host port`, `rustycap -l port`, `rustycap -l host port`,
+  `-l -p port`). `-v` prints connection notices; `--hex` dumps received data
+  (offset / hex / ASCII).
+- Bidirectional stdin↔socket piping for banner-grabbing, quick listeners and
+  byte transfer.
+
+### Roadmap (tools, not shipped yet — noted, not faked)
+- `rustycap --ssl` (rustls TLS wrap) and `--exec`/`--sh-exec` (command relay;
+  a backdoor primitive — ships only on explicit request).
+- `rustyping` raw crafting (custom TCP flags, ICMP, ARP) — needs root + per-OS
+  raw sockets; belongs with the main engine, validated on Kali.
+
 ## [0.117.1] - 2026-12-01
 
 **Fix: label the UDP services that had a probe payload but no name.** The Kali
