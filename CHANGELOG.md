@@ -4,6 +4,30 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.120.0] - 2026-12-01
+
+**Roadmap #8 + #6 — nmap DB auto-parity.** The real lever for `-sV` and OS
+breadth isn't hand-growing the built-in tables toward nmap's thousands of
+entries — it's auto-loading nmap's own databases when they're present (they
+are, on Kali).
+
+### Added — `nmap-service-probes` auto-load (#8)
+`--nmap-os-db` already auto-detected a system DB; `--nmap-service-probes` did
+not. Now, when `-sV`/`-A` is active and no `--nmap-service-probes` is given,
+RustyMap auto-loads the system `nmap-service-probes`
+(`/usr/share/nmap/…`, `~/`, Homebrew, Program Files) → **full nmap `-sV`
+parity out of the box** whenever nmap is installed. An explicit flag still
+wins. Factored the shared search into a `find_nmap_data_file()` helper reused
+by both the os-db and service-probes auto-load.
+
+### Added — recent OS signatures (#6)
+The built-in OS DB already spans 2012→today (Win 10/11/2016/2019/2022,
+FreeBSD 2–13, macOS 10.12–14, iOS 4–18, Linux 1–6), and the full ~6100-sig
+`nmap-os-db` auto-loads when present. Filled the two confident recent gaps:
+**Windows Server 2025** and **FreeBSD 14.X**. (Deliberately did not fabricate
+sigs for families this coarse single-SYN/ACK table can't distinguish —
+Android/OpenBSD/Solaris are served accurately by the auto-loaded full DB.)
+
 ## [0.119.0] - 2026-12-01
 
 **Roadmap #4 — nmap-compatible `--data`.** RustyMap already injected a raw hex

@@ -56,6 +56,7 @@ const OS_DB: &[OsSig] = &[
     OsSig { label: "Microsoft Windows 2016", ttl: 128, window: 8192, ws: Some(8), ts: true, sack: true },
     OsSig { label: "Microsoft Windows 2019", ttl: 128, window: 65535, ws: Some(8), ts: false, sack: true },
     OsSig { label: "Microsoft Windows 2022", ttl: 128, window: 65535, ws: Some(8), ts: true, sack: true },
+    OsSig { label: "Microsoft Windows Server 2025", ttl: 128, window: 65535, ws: Some(8), ts: true, sack: true },
     OsSig { label: "Microsoft Windows 3.X", ttl: 64, window: 4096, ws: None, ts: false, sack: false },
     OsSig { label: "Microsoft Windows 7", ttl: 128, window: 8192, ws: None, ts: true, sack: true },
     OsSig { label: "Microsoft Windows 8", ttl: 128, window: 65535, ws: Some(0), ts: true, sack: true },
@@ -73,6 +74,7 @@ const OS_DB: &[OsSig] = &[
     OsSig { label: "FreeBSD 11.X", ttl: 64, window: 65535, ws: Some(6), ts: true, sack: true },
     OsSig { label: "FreeBSD 12.X", ttl: 64, window: 65535, ws: Some(6), ts: true, sack: true },
     OsSig { label: "FreeBSD 13.X", ttl: 64, window: 65535, ws: Some(6), ts: true, sack: true },
+    OsSig { label: "FreeBSD 14.X", ttl: 64, window: 65535, ws: Some(6), ts: true, sack: true },
     OsSig { label: "FreeBSD 2.X", ttl: 64, window: 17376, ws: Some(0), ts: true, sack: false },
     OsSig { label: "FreeBSD 3.X", ttl: 64, window: 17520, ws: None, ts: false, sack: false },
     OsSig { label: "FreeBSD 4.X", ttl: 64, window: 57344, ws: Some(0), ts: true, sack: false },
@@ -180,8 +182,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn db_has_100_entries() {
-        assert_eq!(OS_DB.len(), 100);
+    fn db_has_expected_entry_count() {
+        assert_eq!(OS_DB.len(), 102);
     }
 
     #[test]

@@ -487,19 +487,7 @@ async fn run(mut args: Cli) -> Result<()> {
         // to the coarse built-in heuristic (the "server 55%" surprise). An
         // explicit --nmap-os-db always wins (handled above); this only fills
         // the gap. CPU-cheap: a few `exists()` stats, load only on a hit.
-        let mut candidates: Vec<std::path::PathBuf> = vec![
-            "/usr/share/nmap/nmap-os-db".into(),
-            "/usr/local/share/nmap/nmap-os-db".into(),
-            "/opt/homebrew/share/nmap/nmap-os-db".into(),
-            r"C:\Program Files (x86)\Nmap\nmap-os-db".into(),
-            r"C:\Program Files\Nmap\nmap-os-db".into(),
-        ];
-        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-            let mut p = std::path::PathBuf::from(home);
-            p.push("nmap-os-db");
-            candidates.push(p);
-        }
-        if let Some(found) = candidates.into_iter().find(|p| p.exists()) {
+        if let Some(found) = find_nmap_data_file("nmap-os-db") {
             match nmap_db::load_os_db(&found) {
                 Ok(n) => eprintln!(
                     "[nmap-os-db] auto-loaded {} fingerprints from {} (use --nmap-os-db to override)",
@@ -517,6 +505,20 @@ async fn run(mut args: Cli) -> Result<()> {
                 n, skipped, path
             ),
             Err(e) => eprintln!("[!] --nmap-service-probes {}: {}", path, e),
+        }
+    } else if args.service_version || args.aggressive {
+        // Same idea as nmap-os-db above: when `-sV`/`-A` is active and the user
+        // didn't point us at a probes file, auto-load the system
+        // nmap-service-probes so service/version detection reaches full nmap
+        // parity out of the box (the built-in table is a curated subset).
+        if let Some(found) = find_nmap_data_file("nmap-service-probes") {
+            match nmap_db::load_service_probes(&found) {
+                Ok((n, skipped)) => eprintln!(
+                    "[nmap-service-probes] auto-loaded {} match rules ({} unparseable) from {} (use --nmap-service-probes to override)",
+                    n, skipped, found.display()
+                ),
+                Err(e) => eprintln!("[!] auto nmap-service-probes {}: {}", found.display(), e),
+            }
         }
     }
 
@@ -4296,6 +4298,25 @@ async fn run_udp(
 ///   - `lsrr 10.0.0.1,…`  → loose source routing (option 131)
 ///   - `ssrr 10.0.0.1,…`  → strict source routing (option 137)
 ///   - hex string `0704...` (any length, will be NOP-padded to multiple of 4)
+/// First existing system path for an nmap data file (`nmap-os-db` /
+/// `nmap-service-probes`) across the common install locations + $HOME, so
+/// RustyMap can auto-load the real GPL databases when nmap is installed.
+fn find_nmap_data_file(filename: &str) -> Option<std::path::PathBuf> {
+    let mut candidates: Vec<std::path::PathBuf> = vec![
+        format!("/usr/share/nmap/{filename}").into(),
+        format!("/usr/local/share/nmap/{filename}").into(),
+        format!("/opt/homebrew/share/nmap/{filename}").into(),
+        format!(r"C:\Program Files (x86)\Nmap\{filename}").into(),
+        format!(r"C:\Program Files\Nmap\{filename}").into(),
+    ];
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let mut p = std::path::PathBuf::from(home);
+        p.push(filename);
+        candidates.push(p);
+    }
+    candidates.into_iter().find(|p| p.exists())
+}
+
 /// Parse a `--data-hex`/`--data` blob into raw payload bytes. Tolerates
 /// whitespace and an optional `0x`/`0X` prefix (nmap accepts `--data
 /// 0xdeadbeef`). Errors on odd length or a non-hex digit.

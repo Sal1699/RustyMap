@@ -540,7 +540,9 @@ pub fn print_guide() {
     line("                      Con -O e SENZA questo flag, i path standard di sistema");
     line("                      (/usr/share/nmap/nmap-os-db, ~/nmap-os-db, …) vengono");
     line("                      caricati automaticamente");
-    line("--nmap-service-probes FILE  Carica nmap-service-probes (match/softmatch + replay Probe)");
+    line("--nmap-service-probes FILE  Carica nmap-service-probes (match/softmatch + replay Probe).");
+    line("                      Con -sV/-A e SENZA questo flag, i path standard");
+    line("                      (/usr/share/nmap/nmap-service-probes, …) sono auto-caricati");
     line("--examples            Stampa 16 ricette pronte per casi comuni");
     line("--completions SHELL   Genera completion script (bash|zsh|fish|powershell)");
     line("--trace-raw           Logga ogni tx/rx pacchetto raw (debug --sS)");
