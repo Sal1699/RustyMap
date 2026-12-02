@@ -228,6 +228,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parse_nbstat_never_panics_fuzz() {
+        // Hardening: NetBIOS name-service responses are attacker-controlled.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        use std::net::{IpAddr, Ipv4Addr};
+        let host = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
+        let mut rng = StdRng::seed_from_u64(0x0B_57_AA);
+        for _ in 0..4000 {
+            let len = rng.gen_range(0..256);
+            let buf: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = parse_nbstat_for_broadcast(&buf, host);
+        }
+    }
+
+    #[test]
     fn encode_netbios_wildcard_matches_reference() {
         let mut wildcard = [0u8; 16];
         wildcard[0] = b'*';

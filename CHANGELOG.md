@@ -4,6 +4,27 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.120.5] - 2026-12-02
+
+**Hardening pass — fuzz corpus extended to the remaining response parsers.**
+Followed the pass through to the parsers not yet covered. All were found
+already defensive (bounds checks, runt guards); the deliverable is the proving
+fuzz tests, which would also catch any future regression. **No bug found.**
+
+New fuzz/property tests (each: random + truncated + adversarial bytes, never
+panics or hangs):
+- `broadcast_mdns` / `broadcast_llmnr` DNS name decompression — stressed with
+  injected compression pointers (0xc0) and a self-referential pointer, proving
+  the jump cap + backward-only-pointer rule prevents loops/OOB.
+- `rpc_scan::parse_dump_reply` (portmapper XDR), `netbios_ns::parse_nbstat_*`
+  (NetBIOS name service), `vuln_smb_ms17_010` SMB header field parsers,
+  `tcp_probe_suite::parse_tsval` (TCP timestamp option), `sctp_scan::
+  first_chunk_type` (SCTP reply).
+
+(`ip_proto_scan`'s ICMP-payload slice is already length-guarded and has no
+discrete parse fn to unit-test.) 750 rustymap unit (+7) + companion bins +
+4 integration green.
+
 ## [0.120.4] - 2026-12-02
 
 **Hardening pass — Phases 3 + 4/4 (companion tools + task isolation).**

@@ -258,6 +258,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn first_chunk_type_never_panics_fuzz() {
+        // Hardening: SCTP INIT-ACK/ABORT replies are attacker-controlled.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x5C_79_01);
+        for _ in 0..2000 {
+            let len = rng.gen_range(0..32);
+            let pkt: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = first_chunk_type(&pkt);
+        }
+    }
+
+    #[test]
     fn build_init_has_expected_layout() {
         let pkt = build_init(12345, 80);
         // Common header is 12B + INIT chunk header 4B + INIT body 16B = 32B

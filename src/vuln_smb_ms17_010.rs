@@ -289,6 +289,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn smb_header_parsers_never_panic_fuzz() {
+        // Hardening: SMB response header field extraction on hostile bytes.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x5B_17_01);
+        for _ in 0..4000 {
+            let len = rng.gen_range(0..64);
+            let body: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = parse_nt_status(&body);
+            let _ = parse_uid(&body);
+            let _ = parse_tid(&body);
+        }
+    }
+
+    #[test]
     fn smb_negotiate_starts_with_nbt_and_smb_signature() {
         let pkt = smbv1_negotiate();
         // NBT header: 4 bytes; smb sig at offset 4..8

@@ -1318,6 +1318,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parse_tsval_never_panics_fuzz() {
+        // Hardening: TCP timestamp option bytes from a hostile reply.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x75_7A_17);
+        for _ in 0..4000 {
+            let len = rng.gen_range(0..64);
+            let opts: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = parse_tsval(&opts);
+        }
+    }
+
+    #[test]
     fn probe_table_has_t2_to_t7() {
         assert_eq!(T_PROBES.len(), 6);
         assert_eq!(T_PROBES[0].name, "T2");

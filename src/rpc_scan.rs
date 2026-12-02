@@ -245,6 +245,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parse_dump_reply_never_panics_fuzz() {
+        // Hardening: the RPC portmapper DUMP reply (XDR with length fields) is
+        // attacker-controlled. Must never panic on random/truncated input.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x5C4_7A17);
+        for _ in 0..4000 {
+            let len = rng.gen_range(0..256);
+            let body: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = parse_dump_reply(&body, 0x1234_5678);
+        }
+    }
+
+    #[test]
     fn program_name_resolves_known_codes() {
         assert_eq!(program_name(100000), "portmapper");
         assert_eq!(program_name(100003), "nfs");

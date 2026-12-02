@@ -207,6 +207,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn llmnr_name_decoding_never_panics_or_hangs_fuzz() {
+        // Hardening: same DNS-name decompression risk as mDNS, on a hostile
+        // LLMNR reply. Compression pointers must not loop or read OOB.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x11_7A_9E);
+        for _ in 0..4000 {
+            let len = rng.gen_range(0..256);
+            let mut pkt: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            for b in pkt.iter_mut() {
+                if rng.gen_bool(0.15) {
+                    *b = 0xc0;
+                }
+            }
+            let _ = parse_a_response(&pkt, 0x1234, "WPAD");
+            let _ = read_name(&pkt, rng.gen_range(0..pkt.len().max(1)));
+        }
+        let _ = read_name(&[0xc0, 0x00, 0x00], 0);
+    }
+
+    #[test]
     fn build_llmnr_query_layout() {
         let q = build_llmnr_query("xyz.local", 0xCAFE);
         assert_eq!(&q[0..2], &[0xCA, 0xFE]);

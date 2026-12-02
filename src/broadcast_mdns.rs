@@ -226,6 +226,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mdns_name_decoding_never_panics_or_hangs_fuzz() {
+        // Hardening: DNS name decompression on a hostile mDNS reply. Crafted
+        // compression pointers (0xc0) must not loop forever or read OOB — the
+        // jump cap + backward-only pointer rule must hold.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x3D_11_5A);
+        for _ in 0..4000 {
+            let len = rng.gen_range(0..256);
+            let mut pkt: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            // Sprinkle compression pointers to stress the jump logic.
+            for b in pkt.iter_mut() {
+                if rng.gen_bool(0.15) {
+                    *b = 0xc0;
+                }
+            }
+            let _ = decode_ptr_names(&pkt);
+            let _ = read_name(&pkt, rng.gen_range(0..pkt.len().max(1)));
+        }
+        // Self-referential pointer (0xc0 0x00 at offset 0) must terminate.
+        let _ = read_name(&[0xc0, 0x00, 0x00], 0);
+    }
+
+    #[test]
     fn build_query_layout_matches_dns() {
         let q = build_query("_services._dns-sd._udp.local", 0x1234);
         assert_eq!(&q[0..2], &[0x12, 0x34]);
