@@ -4,6 +4,25 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.120.1] - 2026-12-02
+
+**Debug pass — fixes from a self-review of the v0.118–v0.120 code.** Full
+clippy (exit 0; remaining warnings are the known-accepted set) + manual review
+of the two new binaries. Two real fixes, two lint cleanups:
+
+- **`rustyping` UDP probe** now `connect()`s the socket before send/recv, so
+  the kernel delivers an ICMP port-unreachable for a closed port (on an
+  *unconnected* socket those errors are dropped, making closed look like
+  filtered). Classifies `ConnectionRefused` (Linux) and `ConnectionReset`
+  (Windows) as `refused`.
+- **`rustycap`** — removed a dead empty `if cli.udp && cli.hex {}` block.
+- **`output.rs`** — `group_thousands` uses `.is_multiple_of(3)`; `-oN` VERSION
+  header inlines its literal (clears two clippy style lints introduced in
+  v0.115/v0.117).
+
+No behaviour change to `rustymap` scanning. 735 rustymap + 5 rustyping +
+9 rustycap + 4 integration green.
+
 ## [0.120.0] - 2026-12-01
 
 **Roadmap #8 + #6 — nmap DB auto-parity.** The real lever for `-sV` and OS

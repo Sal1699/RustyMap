@@ -209,10 +209,6 @@ fn vnote(verbose: bool, msg: &str) {
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    if cli.udp && cli.hex {
-        // allowed; just a note that hex applies to the recv side
-    }
-
     let endpoint = match resolve(cli.listen, cli.port_opt, cli.a.clone(), cli.b) {
         Ok(e) => e,
         Err(e) => {

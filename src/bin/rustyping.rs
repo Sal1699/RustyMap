@@ -98,21 +98,34 @@ fn tcp_probe(addr: SocketAddr, timeout: Duration) -> Outcome {
 }
 
 fn udp_probe(addr: SocketAddr, payload: &[u8], timeout: Duration) -> Outcome {
+    use std::io::ErrorKind;
     let bind: &str = if addr.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
     let sock = match UdpSocket::bind(bind) {
         Ok(s) => s,
         Err(_) => return Outcome::Timeout,
     };
-    let _ = sock.set_read_timeout(Some(timeout));
-    let start = Instant::now();
-    if sock.send_to(payload, addr).is_err() {
+    // Connect the socket so the kernel delivers an ICMP port-unreachable for a
+    // closed port back to us (on an *unconnected* socket those ICMP errors are
+    // dropped, so a closed port would be indistinguishable from filtered).
+    if sock.connect(addr).is_err() {
         return Outcome::Timeout;
     }
+    let _ = sock.set_read_timeout(Some(timeout));
+    let start = Instant::now();
+    if let Err(e) = sock.send(payload) {
+        // A pending ICMP unreachable can surface on send for a connected socket.
+        return if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset) {
+            Outcome::Refused(start.elapsed())
+        } else {
+            Outcome::Timeout
+        };
+    }
     let mut buf = [0u8; 2048];
-    match sock.recv_from(&mut buf) {
+    match sock.recv(&mut buf) {
         Ok(_) => Outcome::Up(start.elapsed()),
-        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
-            // Some stacks surface an ICMP port-unreachable as a refused error.
+        // Linux surfaces the ICMP port-unreachable as ConnectionRefused;
+        // Windows as ConnectionReset. Either way the port is closed.
+        Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset) => {
             Outcome::Refused(start.elapsed())
         }
         Err(_) => Outcome::Timeout,

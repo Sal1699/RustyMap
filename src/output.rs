@@ -50,7 +50,7 @@ fn group_thousands(n: usize) -> String {
     let len = bytes.len();
     let mut out = String::with_capacity(len + len / 3);
     for (i, b) in bytes.iter().enumerate() {
-        if i > 0 && (len - i) % 3 == 0 {
+        if i > 0 && (len - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(*b as char);
@@ -605,7 +605,7 @@ pub fn write_normal(path: &str, hosts: &[HostResult], elapsed_sec: f64) -> Resul
         }
         // VERSION column carries the -sV product/version that the old layout
         // dropped entirely (the file output showed service-by-port only).
-        writeln!(f, "  {:<11} {:<13} {:<16} {}", "PORT", "STATE", "SERVICE", "VERSION")?;
+        writeln!(f, "  {:<11} {:<13} {:<16} VERSION", "PORT", "STATE", "SERVICE")?;
         for p in &h.ports {
             let state = match p.state {
                 PortState::Open => "open",
