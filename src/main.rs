@@ -4106,29 +4106,61 @@ async fn run_connect(
             let cancel = Arc::clone(&cancel);
             let limiter = limiter.clone();
             async move {
-                let target_clone = t.clone();
-                let fut = scanner::tcp_connect_scan(t, ports, timeout_dur, parallel, show_closed, cancel, limiter, scan_delay);
-                if host_timeout.is_zero() {
-                    fut.await
-                } else {
-                    match tokio::time::timeout(host_timeout, fut).await {
-                        Ok(r) => r,
-                        Err(_) => HostResult {
-                            target: target_clone,
-                            up: false,
-                            ports: vec![],
-                            elapsed: host_timeout,
-                            os: None,
-                            device: None,
-                            mac: None,
-                        },
+                let panic_target = t.clone();
+                isolate_host(panic_target, async move {
+                    let target_clone = t.clone();
+                    let fut = scanner::tcp_connect_scan(t, ports, timeout_dur, parallel, show_closed, cancel, limiter, scan_delay);
+                    if host_timeout.is_zero() {
+                        fut.await
+                    } else {
+                        match tokio::time::timeout(host_timeout, fut).await {
+                            Ok(r) => r,
+                            Err(_) => HostResult {
+                                target: target_clone,
+                                up: false,
+                                ports: vec![],
+                                elapsed: host_timeout,
+                                os: None,
+                                device: None,
+                                mac: None,
+                            },
+                        }
                     }
-                }
+                })
+                .await
             }
         })
         .buffer_unordered(host_concurrency)
         .collect()
         .await
+}
+
+/// Run one host's scan future, catching a panic so a single malformed target
+/// or an unforeseen parser bug degrades to a reported-down host instead of
+/// aborting the whole sweep (hardening phase 4 — "one bad host doesn't kill
+/// the scan"). The response parsers are fuzz-proven not to panic; this is
+/// defense-in-depth for the unexpected. The scan's shared state is atomics /
+/// non-poisoning mutexes, so a caught unwind leaves nothing inconsistent.
+async fn isolate_host<F>(target: target::Target, fut: F) -> HostResult
+where
+    F: std::future::Future<Output = HostResult>,
+{
+    use futures::future::FutureExt;
+    match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
+        Ok(h) => h,
+        Err(_) => {
+            eprintln!("[!] scan of {} panicked — host skipped (reported down)", target.ip);
+            HostResult {
+                target,
+                up: false,
+                ports: vec![],
+                elapsed: std::time::Duration::ZERO,
+                os: None,
+                device: None,
+                mac: None,
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4154,16 +4186,20 @@ async fn run_syn_emu(
             let cancel = Arc::clone(&cancel);
             let limiter = limiter.clone();
             async move {
-                syn_emu::run_syn_emulated(
-                    t,
-                    ports,
-                    timeout_dur,
-                    parallel,
-                    show_closed,
-                    cancel,
-                    limiter,
-                    scan_delay,
-                )
+                let panic_target = t.clone();
+                isolate_host(panic_target, async move {
+                    syn_emu::run_syn_emulated(
+                        t,
+                        ports,
+                        timeout_dur,
+                        parallel,
+                        show_closed,
+                        cancel,
+                        limiter,
+                        scan_delay,
+                    )
+                    .await
+                })
                 .await
             }
         })
@@ -4226,6 +4262,7 @@ async fn run_raw_tcp(
             let ports = Arc::clone(&ports);
             let scanner_arc = Arc::clone(&scanner_arc);
             async move {
+                let panic_target = t.clone();
                 tokio::task::spawn_blocking(move || {
                     if fast {
                         // Fase 30 engine + Fase 31 congestion window.
@@ -4241,7 +4278,24 @@ async fn run_raw_tcp(
                     }
                 })
                 .await
-                .expect("scan thread panicked")
+                // spawn_blocking already isolates a panic into a JoinError;
+                // don't re-panic on it (that would abort the whole sweep) —
+                // degrade to a reported-down host and keep scanning (phase 4).
+                .unwrap_or_else(|_| {
+                    eprintln!(
+                        "[!] raw scan of {} panicked — host skipped (reported down)",
+                        panic_target.ip
+                    );
+                    HostResult {
+                        target: panic_target,
+                        up: false,
+                        ports: vec![],
+                        elapsed: std::time::Duration::ZERO,
+                        os: None,
+                        device: None,
+                        mac: None,
+                    }
+                })
             }
         })
         .buffer_unordered(host_concurrency)
@@ -4584,5 +4638,36 @@ mod tests {
         assert_eq!(a.data_hex.as_deref(), Some("0xcafe"));
         let b = crate::cli::Cli::try_parse_from(["rustymap", "--data-hex", "cafe", "127.0.0.1"]).unwrap();
         assert_eq!(b.data_hex.as_deref(), Some("cafe"));
+    }
+
+    #[tokio::test]
+    async fn isolate_host_catches_panic_and_reports_down() {
+        // Phase 4: a panicking host future must degrade to a reported-down
+        // host (so the sweep continues), and a normal result must pass through.
+        async fn boom() -> HostResult {
+            panic!("parser blew up")
+        }
+        let t = crate::target::Target {
+            ip: "10.1.2.3".parse().unwrap(),
+            hostname: None,
+            zone: None,
+        };
+        let downed = isolate_host(t.clone(), boom()).await;
+        assert!(!downed.up);
+        assert_eq!(downed.target.ip.to_string(), "10.1.2.3");
+
+        let passthrough = isolate_host(t.clone(), async move {
+            HostResult {
+                target: t,
+                up: true,
+                ports: vec![],
+                elapsed: std::time::Duration::ZERO,
+                os: None,
+                device: None,
+                mac: None,
+            }
+        })
+        .await;
+        assert!(passthrough.up);
     }
 }

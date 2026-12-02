@@ -376,4 +376,22 @@ mod tests {
         let d = hexdump(&[0x00, 0x41, 0x7f]);
         assert!(d.contains("|.A.|"));
     }
+
+    #[test]
+    fn hexdump_never_panics_on_arbitrary_bytes() {
+        // Phase 3: the only formatter in the tools runs on relayed bytes from a
+        // (possibly hostile) peer. It must never panic on any input.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0xDEAD_BEEF);
+        for _ in 0..3000 {
+            let len = rng.gen_range(0..2048);
+            let bytes: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let out = hexdump(&bytes);
+            if bytes.is_empty() {
+                assert!(out.is_empty());
+            }
+        }
+        let _ = hexdump(&vec![0u8; 100_000]);
+    }
 }

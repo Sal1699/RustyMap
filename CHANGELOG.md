@@ -4,6 +4,36 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.120.4] - 2026-12-02
+
+**Hardening pass — Phases 3 + 4/4 (companion tools + task isolation).**
+Completes the robustness roadmap.
+
+### Phase 3 — companion tools
+`rustyping`/`rustycap` have no structured hostile-input parser (they relay /
+measure bytes). The one formatter, `rustycap::hexdump`, now has a fuzz test
+(arbitrary bytes, never panics). No bug found.
+
+### Phase 4 — per-host panic isolation (a real resilience fix)
+A panic while scanning one host could abort the whole sweep. Fixed:
+- The raw-scan dispatcher did `spawn_blocking(…).await.expect("scan thread
+  panicked")` — `spawn_blocking` already isolates a panic into a `JoinError`,
+  but `.expect` **re-panicked on it**, killing the entire multi-host scan.
+  Now it degrades to a reported-down host and keeps scanning.
+- The connect- and SYN-emulated dispatchers run their per-host future inline;
+  each is now wrapped in a new `isolate_host()` helper
+  (`AssertUnwindSafe(fut).catch_unwind()`) so a panic in one host degrades to
+  a reported-down host instead of unwinding the sweep. The scan's shared state
+  is atomics / non-poisoning mutexes, so a caught unwind leaves nothing
+  inconsistent. Test: a panicking host future is caught and reported down,
+  while a normal result passes through untouched.
+
+The fuzz/property tests added across Phases 1–3 (`*_never_panics*`,
+`fancy_regex_backtracking_stays_bounded`) are the committed regression corpus.
+
+Tests: +2 (isolate_host, rustycap hexdump fuzz). 743 rustymap + 5 rustyping +
+10 rustycap + 4 integration green; release LTO build of all 3 bins clean.
+
 ## [0.120.3] - 2026-12-02
 
 **Hardening pass — Phase 2/4: wire/packet & protocol-response parsers.** This
