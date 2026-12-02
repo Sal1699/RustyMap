@@ -537,6 +537,30 @@ mod tests {
     }
 
     #[test]
+    fn encode_options_never_panics_fuzz() {
+        // Hardening phase 2: TCP options come from a (possibly hostile) reply.
+        // The walker must never panic or loop forever on a crafted option
+        // (e.g. an unknown option advertising length 0/1).
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x0071_0115);
+        for _ in 0..5000 {
+            let len = rng.gen_range(0..64);
+            let buf: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = encode_options(&buf);
+        }
+        for bad in [
+            vec![5u8, 0],       // unknown option, length 0 → must not advance-by-0 loop
+            vec![5u8, 1],       // length 1 (< 2)
+            vec![99u8, 0, 0],   // vendor option, bogus length
+            vec![8u8],          // timestamp kind but truncated
+            vec![2u8, 4],       // MSS kind but truncated
+        ] {
+            let _ = encode_options(&bad);
+        }
+    }
+
+    #[test]
     fn summary_format() {
         let fp = TcpFingerprint {
             src_port: 50000,

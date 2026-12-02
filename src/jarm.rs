@@ -345,9 +345,14 @@ fn parse_reply(buf: &[u8]) -> Option<HelloReply> {
             let etype = u16::from_be_bytes([buf[i], buf[i + 1]]);
             let elen = u16::from_be_bytes([buf[i + 2], buf[i + 3]]) as usize;
             types.push(format!("{:04x}", etype));
-            if etype == 0x0010 && elen >= 3 && i + 4 + 3 + (buf[i + 6] as usize) <= buf.len() {
+            // Bounds-check i+6 BEFORE reading buf[i+6]: a crafted/truncated
+            // ServerHello can place an ALPN ext header (etype 0x0010, elen>=3)
+            // right at the buffer end, so i+6 may be past it (would panic).
+            if etype == 0x0010 && elen >= 3 && i + 7 <= buf.len() {
                 let plen = buf[i + 6] as usize; // ALPN: listlen(2) protolen(1) proto…
-                alpn = String::from_utf8_lossy(&buf[i + 7..i + 7 + plen]).into_owned();
+                if i + 7 + plen <= buf.len() {
+                    alpn = String::from_utf8_lossy(&buf[i + 7..i + 7 + plen]).into_owned();
+                }
             }
             i += 4 + elen;
         }
@@ -453,5 +458,48 @@ mod tests {
         assert_eq!(ch[0], 0x16); // handshake record
         assert_eq!(ch[5], 0x01); // ClientHello
         assert!(ch.windows(11).any(|w| w == b"example.com"));
+    }
+
+    #[test]
+    fn parse_reply_truncated_alpn_ext_does_not_panic() {
+        // Hardening phase 2 regression: a 54-byte ServerHello whose ALPN
+        // extension header (etype 0x0010, elen=3) sits at the very end made
+        // `buf[i+6]` read past the buffer. Pre-fix this panicked; now it must
+        // return safely.
+        let mut buf = vec![0u8; 54];
+        buf[0] = 0x16; // TLS record: handshake
+        buf[5] = 0x02; // ServerHello
+        buf[9] = 0x03;
+        buf[10] = 0x03; // legacy version 0x0303
+        // buf[43] = session_id_len = 0 (already 0) → cipher at 44/45, comp 46
+        buf[47] = 0x00;
+        buf[48] = 0x06; // extensions total length = 6
+        buf[49] = 0x00;
+        buf[50] = 0x10; // ext type 0x0010 (ALPN)
+        buf[51] = 0x00;
+        buf[52] = 0x03; // ext len = 3 (>=3), but the data is truncated here
+        let _ = parse_reply(&buf); // must not panic
+    }
+
+    #[test]
+    fn parse_reply_never_panics_on_hostile_serverhello() {
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x7A3B_C0DE);
+        for _ in 0..5000 {
+            let len = rng.gen_range(0..300);
+            let mut buf: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            // Bias toward a valid-looking ServerHello so the extension loop is
+            // actually reached, and sometimes force the ALPN ext type.
+            if buf.len() > 5 {
+                buf[0] = 0x16;
+                buf[5] = 0x02;
+            }
+            if buf.len() > 51 && rng.gen_bool(0.5) {
+                buf[49] = 0x00;
+                buf[50] = 0x10; // ALPN ext type
+            }
+            let _ = parse_reply(&buf); // must never panic
+        }
     }
 }

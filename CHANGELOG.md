@@ -4,6 +4,31 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.120.3] - 2026-12-02
+
+**Hardening pass — Phase 2/4: wire/packet & protocol-response parsers.** This
+phase found a **real bug**.
+
+### Fixed — out-of-bounds read in the JARM TLS ServerHello parser
+`jarm::parse_reply` evaluated `… + (buf[i + 6] as usize) <= buf.len()` to
+bounds-check an ALPN extension, but reading `buf[i + 6]` is itself unchecked —
+the loop guard only ensures `i + 4 <= end`. A crafted/truncated ServerHello
+with an ALPN ext header (`etype 0x0010`, `elen >= 3`) at the very end of the
+buffer panics. It's **attacker-triggerable**: a malicious TLS server returns
+the bytes during `--tls-scan`/JARM. Now bounds-checks `i + 7 <= buf.len()`
+before the read. Regression test with the exact 54-byte trigger + a 5000-case
+ServerHello fuzz.
+
+### Hardening — the other packet parsers were reviewed and found already safe
+`tcp_fp::encode_options` (TCP option walker — guards against advance-by-0 loops
+and over-reads), `snmp_enum`'s BER cursor/`parse_integer`/`parse_get_response`
+(empty-checks, bounds checks, length ≤ 4 bytes), and the TLS/DNS response
+paths. Added fuzz regression tests for the TCP-option walker and the SNMP/BER
+parser to lock the robustness in.
+
+Tests: +4 (jarm ×2, tcp_fp ×1, snmp_enum ×1). 742 rustymap unit + bins +
+4 integration green; release LTO build of all 3 bins clean.
+
 ## [0.120.2] - 2026-12-02
 
 **Hardening pass — Phase 1/4: `-sV` matcher + nmap-DB loaders.** Reviewed the

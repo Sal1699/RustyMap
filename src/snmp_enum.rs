@@ -454,4 +454,26 @@ mod tests {
             assert_eq!(parse_integer(body), Some(v), "round-trip {} failed", v);
         }
     }
+
+    #[test]
+    fn ber_parse_never_panics_fuzz() {
+        // Hardening phase 2: SNMP responses are attacker-controlled BER. The
+        // cursor and integer parser must never panic (empty buffers, bogus
+        // lengths, truncated TLVs) — they return None instead.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x0B_E112);
+        for _ in 0..5000 {
+            let len = rng.gen_range(0..128);
+            let buf: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = parse_get_response(&buf, 1);
+            let _ = parse_integer(&buf);
+            let mut cur = BerCursor::new(&buf);
+            for _ in 0..64 {
+                if cur.read_tlv().is_none() {
+                    break;
+                }
+            }
+        }
+    }
 }
