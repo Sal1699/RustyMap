@@ -815,6 +815,62 @@ match invalid mzfoozinvalid p/$1/
     }
 
     #[test]
+    fn banner_match_path_never_panics() {
+        // Hardening (Phase 1): fuzz the *matching* side — an attacker-controlled
+        // banner run against rules — not just rule parsing. Exercises CompiledRe
+        // (Fast + Fancy), capture_groups, $N substitution (incl. out-of-range),
+        // and match_loaded_probes. None may panic.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0xBADC0DE);
+        let patterns = [
+            r"^HTTP/1\.[01]",
+            r"([\w.-]+)/([\d.]+)",
+            r"(a+)+$",       // valid for the fast engine → linear time
+            r"(\w+)\1",      // backref → fancy-regex
+            r"(?=(a*))\1b",  // lookahead → fancy-regex
+        ];
+        let compiled: Vec<CompiledRe> = patterns.iter().filter_map(|p| CompiledRe::new(p)).collect();
+        assert!(
+            compiled.iter().any(|r| matches!(r, CompiledRe::Fancy(_))),
+            "expected a fancy-regex pattern to exercise the backtracking path"
+        );
+        let shapes: Vec<String> = vec![
+            String::new(),
+            "a".repeat(20_000),
+            "\r\n".repeat(5_000),
+            (0u8..=255).map(|b| b as char).collect(),
+        ];
+        for i in 0..500 {
+            let banner: String = if i < shapes.len() {
+                shapes[i].clone()
+            } else {
+                let n = rng.gen_range(0..1024);
+                (0..n).map(|_| rng.gen::<u8>() as char).collect()
+            };
+            for re in &compiled {
+                let _ = re.is_match(&banner);
+                if let Some(groups) = re.capture_groups(&banner) {
+                    let _ = substitute("$1/$2 ($9) x$0", &groups);
+                }
+            }
+            let _ = match_loaded_probes(&banner); // None when unloaded; must not panic
+        }
+    }
+
+    #[test]
+    fn fancy_regex_backtracking_stays_bounded() {
+        // A catastrophic backref pattern on a backtracking-bait banner must
+        // RETURN (bounded by fancy-regex's backtrack cap → Err → no match),
+        // never hang the scan. If this ever loops forever the test will stall,
+        // which is itself the signal.
+        let re = CompiledRe::new(r"^(a+)+\1$").expect("fancy-regex compiles backref");
+        assert!(matches!(re, CompiledRe::Fancy(_)));
+        let bait = format!("{}!", "a".repeat(600)); // fails the anchor → max backtrack
+        let _ = re.is_match(&bait); // bool, bounded; value irrelevant — just must return
+    }
+
+    #[test]
     #[allow(clippy::invalid_regex)] // the backref is deliberately invalid here
     fn compiled_re_falls_back_to_fancy_for_backrefs() {
         // The `regex` crate rejects backreferences; fancy-regex accepts them,

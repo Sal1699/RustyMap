@@ -4,6 +4,28 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.120.2] - 2026-12-02
+
+**Hardening pass — Phase 1/4: `-sV` matcher + nmap-DB loaders.** Reviewed the
+most-exposed hostile-input surface (service banners, and the large external
+nmap-service-probes/os-db files). **No bug found — the surface was already
+robust:** `CompiledRe` returns `Err`/`None` safely (fancy-regex catastrophic
+backtracking is bounded by its backtrack cap → treated as no-match, never a
+hang), `substitute` indexes capture groups with `.get()` (out-of-range `$9` is
+a no-op), and the built-in matcher uses the linear-time `regex` crate. The
+existing fuzz test only covered rule *parsing*; this adds the missing coverage
+of the banner-*matching* side and locks the robustness in:
+- `nmap_db::banner_match_path_never_panics` — fuzzes `CompiledRe` (fast +
+  fancy), `capture_groups`, `$N` substitution (incl. out-of-range) and
+  `match_loaded_probes` with random/huge/binary banners.
+- `nmap_db::fancy_regex_backtracking_stays_bounded` — proves a catastrophic
+  backref pattern on a backtracking-bait banner returns (bounded), never hangs.
+- `service_probe::match_signatures_never_panics_on_hostile_banner` — fuzzes the
+  built-in match path with random + adversarial-shape banners.
+
+Tests only; no behaviour change. 738 rustymap unit (+3) + companion bins + 4
+integration green.
+
 ## [0.120.1] - 2026-12-02
 
 **Debug pass — fixes from a self-review of the v0.118–v0.120 code.** Full

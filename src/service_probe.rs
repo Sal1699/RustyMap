@@ -1095,6 +1095,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn match_signatures_never_panics_on_hostile_banner() {
+        // Hardening (Phase 1): the built-in -sV match path runs attacker-
+        // controlled banner bytes through the curated regex set. The `regex`
+        // crate is linear-time (no catastrophic backtracking) and captures are
+        // read with .get() (Option), so this must never panic or hang — even on
+        // binary, invalid-UTF8, or huge-repeat input.
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0xFEEDFACE);
+        for _ in 0..3000 {
+            let len = rng.gen_range(0..2048);
+            let bytes: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let _ = match_signatures(&bytes);
+        }
+        // Adversarial shapes: huge repeats, CRLF floods, NULs, truncated banners.
+        let shapes: Vec<Vec<u8>> = vec![
+            vec![b'a'; 200_000],
+            b"\r\n".repeat(10_000),
+            vec![0u8; 100_000],
+            b"SSH-2.0-".to_vec(),
+            b"HTTP/1.1 200 OK\r\nServer: ".to_vec(),
+            vec![0xff; 50_000],
+        ];
+        for s in &shapes {
+            let _ = match_signatures(s);
+        }
+    }
+
+    #[test]
     fn split_product_version_variants() {
         assert_eq!(
             split_product_version("lighttpd/1.4.59"),
