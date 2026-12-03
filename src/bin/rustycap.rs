@@ -23,6 +23,7 @@ use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -54,6 +55,19 @@ struct Cli {
     /// e.g. an IMAPS/SMTPS banner).
     #[arg(long)]
     ssl: bool,
+
+    /// Close the channel after this many seconds with no data (idle timeout).
+    #[arg(short = 'w', long = "wait", value_name = "SECS")]
+    wait: Option<u64>,
+
+    /// Listen mode: keep accepting connections instead of exiting after the
+    /// first (best for logging inbound connections to stdout).
+    #[arg(short = 'k', long = "keep-open")]
+    keep_open: bool,
+
+    /// Translate outbound LF to CRLF (handy for manual SMTP/HTTP sessions).
+    #[arg(long = "crlf")]
+    crlf: bool,
 
     /// Port (alternative to the positional port; handy for `-l -p PORT`)
     #[arg(short = 'p', long = "port")]
@@ -131,13 +145,32 @@ fn hexdump(bytes: &[u8]) -> String {
     out
 }
 
+/// Translate bare LF to CRLF (existing CRLF is left intact). For `--crlf`.
+fn crlf_translate(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 8);
+    let mut prev = 0u8;
+    for &b in data {
+        if b == b'\n' && prev != b'\r' {
+            out.push(b'\r');
+        }
+        out.push(b);
+        prev = b;
+    }
+    out
+}
+
 /// Bidirectional copy between stdin/stdout and a TCP stream. Returns when the
-/// peer closes its side (the detached stdin reader dies with the process).
-fn pipe_tcp(stream: TcpStream, hexmode: bool) {
+/// peer closes its side (the detached stdin reader dies with the process). An
+/// idle `wait` applies a read timeout so a quiet connection closes; `crlf`
+/// translates outbound LF→CRLF.
+fn pipe_tcp(stream: TcpStream, hexmode: bool, crlf: bool, wait: Option<u64>) {
     let mut reader = match stream.try_clone() {
         Ok(r) => r,
         Err(_) => return,
     };
+    if let Some(w) = wait {
+        let _ = reader.set_read_timeout(Some(Duration::from_secs(w.max(1))));
+    }
     let mut writer = stream;
     thread::spawn(move || {
         let mut stdin = std::io::stdin();
@@ -149,7 +182,12 @@ fn pipe_tcp(stream: TcpStream, hexmode: bool) {
                     break;
                 }
                 Ok(n) => {
-                    if writer.write_all(&buf[..n]).is_err() {
+                    let data = if crlf {
+                        crlf_translate(&buf[..n])
+                    } else {
+                        buf[..n].to_vec()
+                    };
+                    if writer.write_all(&data).is_err() {
                         break;
                     }
                 }
@@ -178,7 +216,10 @@ fn pipe_tcp(stream: TcpStream, hexmode: bool) {
 
 /// UDP relay. In connect mode the peer is fixed; in listen mode we learn the
 /// peer from the first datagram, then stream both ways.
-fn run_udp(sock: UdpSocket, hexmode: bool) {
+fn run_udp(sock: UdpSocket, hexmode: bool, crlf: bool, wait: Option<u64>) {
+    if let Some(w) = wait {
+        let _ = sock.set_read_timeout(Some(Duration::from_secs(w.max(1))));
+    }
     let send_sock = match sock.try_clone() {
         Ok(s) => s,
         Err(_) => return,
@@ -191,7 +232,12 @@ fn run_udp(sock: UdpSocket, hexmode: bool) {
             match stdin.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    if send_sock.send(&buf[..n]).is_err() {
+                    let data = if crlf {
+                        crlf_translate(&buf[..n])
+                    } else {
+                        buf[..n].to_vec()
+                    };
+                    if send_sock.send(&data).is_err() {
                         break;
                     }
                 }
@@ -294,13 +340,25 @@ fn ssl_precheck(ssl: bool, udp: bool, listen: bool) -> Result<(), &'static str> 
 
 /// TLS client over an already-connected TCP stream, request/response style:
 /// send all of stdin (empty is fine), then relay the response to stdout.
-fn run_tls_connect(stream: TcpStream, host: &str, hexmode: bool) -> std::io::Result<()> {
+fn run_tls_connect(
+    stream: TcpStream,
+    host: &str,
+    hexmode: bool,
+    crlf: bool,
+    wait: Option<u64>,
+) -> std::io::Result<()> {
+    if let Some(w) = wait {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(w.max(1))));
+    }
     let conn = ClientConnection::new(tls_client_config(), server_name_for(host))
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        .map_err(std::io::Error::other)?;
     let mut tls = StreamOwned::new(conn, stream);
 
     let mut req = Vec::new();
     std::io::stdin().read_to_end(&mut req)?;
+    if crlf {
+        req = crlf_translate(&req);
+    }
     if !req.is_empty() {
         tls.write_all(&req)?;
         tls.flush()?;
@@ -320,8 +378,18 @@ fn run_tls_connect(stream: TcpStream, host: &str, hexmode: bool) -> std::io::Res
                 let _ = stdout.flush();
             }
             // A peer that closes without a TLS close_notify surfaces as
-            // UnexpectedEof — that's a normal end of stream here, not an error.
-            Err(ref e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            // UnexpectedEof; an idle timeout (-w) as WouldBlock/TimedOut. All
+            // are a normal end of stream here, not an error.
+            Err(ref e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::UnexpectedEof
+                        | std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break
+            }
             Err(e) => return Err(e),
         }
     }
@@ -364,7 +432,7 @@ fn main() -> ExitCode {
                     }
                 };
                 vnote(cli.verbose, &format!("udp channel to {host}:{port}"));
-                run_udp(sock, cli.hex);
+                run_udp(sock, cli.hex, cli.crlf, cli.wait);
             } else {
                 let addr = match (host.as_str(), port).to_socket_addrs().ok().and_then(|mut i| i.next()) {
                     Some(a) => a,
@@ -373,7 +441,13 @@ fn main() -> ExitCode {
                         return ExitCode::from(2);
                     }
                 };
-                let stream = match TcpStream::connect(addr) {
+                // `-w` doubles as a connect timeout (ncat does the same), so a
+                // filtered port fails fast instead of hanging on the SYN.
+                let connect_res = match cli.wait {
+                    Some(w) => TcpStream::connect_timeout(&addr, Duration::from_secs(w.max(1))),
+                    None => TcpStream::connect(addr),
+                };
+                let stream = match connect_res {
                     Ok(s) => s,
                     Err(e) => {
                         eprintln!("rustycap: connect {host}:{port}: {e}");
@@ -383,12 +457,12 @@ fn main() -> ExitCode {
                 vnote(cli.verbose, &format!("connected to {}:{}", addr.ip(), port));
                 if cli.ssl {
                     vnote(cli.verbose, "starting TLS (cert verification disabled)");
-                    if let Err(e) = run_tls_connect(stream, &host, cli.hex) {
+                    if let Err(e) = run_tls_connect(stream, &host, cli.hex, cli.crlf, cli.wait) {
                         eprintln!("rustycap: tls {host}:{port}: {e}");
                         return ExitCode::FAILURE;
                     }
                 } else {
-                    pipe_tcp(stream, cli.hex);
+                    pipe_tcp(stream, cli.hex, cli.crlf, cli.wait);
                 }
             }
         }
@@ -415,7 +489,7 @@ fn main() -> ExitCode {
                         };
                         let _ = stdout.flush();
                         if sock.connect(peer).is_ok() {
-                            run_udp(sock, cli.hex);
+                            run_udp(sock, cli.hex, cli.crlf, cli.wait);
                         }
                     }
                     Err(e) => {
@@ -432,14 +506,23 @@ fn main() -> ExitCode {
                     }
                 };
                 vnote(cli.verbose, &format!("listening on {host}:{port}"));
-                match listener.accept() {
-                    Ok((stream, peer)) => {
-                        vnote(cli.verbose, &format!("connection from {peer}"));
-                        pipe_tcp(stream, cli.hex);
+                // `-k` keeps accepting after the first peer hangs up (handy for
+                // logging successive inbound connections to stdout). Each peer is
+                // served to completion before the next is accepted; stdin is
+                // attached to the connection currently being served.
+                loop {
+                    match listener.accept() {
+                        Ok((stream, peer)) => {
+                            vnote(cli.verbose, &format!("connection from {peer}"));
+                            pipe_tcp(stream, cli.hex, cli.crlf, cli.wait);
+                        }
+                        Err(e) => {
+                            eprintln!("rustycap: accept: {e}");
+                            return ExitCode::FAILURE;
+                        }
                     }
-                    Err(e) => {
-                        eprintln!("rustycap: accept: {e}");
-                        return ExitCode::FAILURE;
+                    if !cli.keep_open {
+                        break;
                     }
                 }
             }
@@ -559,5 +642,88 @@ mod tests {
         let _ = server_name_for("example.com");
         let _ = server_name_for("10.0.0.1");
         let _ = server_name_for("");
+    }
+
+    #[test]
+    fn crlf_translate_adds_cr_before_bare_lf() {
+        assert_eq!(crlf_translate(b"a\nb"), b"a\r\nb");
+        assert_eq!(crlf_translate(b"EHLO\n"), b"EHLO\r\n");
+    }
+
+    #[test]
+    fn crlf_translate_leaves_existing_crlf_intact() {
+        // Must not double up an LF that is already preceded by CR.
+        assert_eq!(crlf_translate(b"a\r\nb"), b"a\r\nb");
+        assert_eq!(crlf_translate(b"GET /\r\n\r\n"), b"GET /\r\n\r\n");
+    }
+
+    #[test]
+    fn crlf_translate_passes_through_no_newline_and_lone_cr() {
+        assert_eq!(crlf_translate(b"plain"), b"plain");
+        assert_eq!(crlf_translate(b""), b"");
+        // A lone CR (no following LF) is left as-is.
+        assert_eq!(crlf_translate(b"a\rb"), b"a\rb");
+    }
+
+    #[test]
+    fn crlf_translate_never_panics_on_arbitrary_bytes() {
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(0x0D0A_0D0A);
+        for _ in 0..3000 {
+            let len = rng.gen_range(0..1024);
+            let bytes: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            let out = crlf_translate(&bytes);
+            // Output is never shorter than input (we only ever insert bytes).
+            assert!(out.len() >= bytes.len());
+        }
+    }
+
+    #[test]
+    fn read_timeout_ends_an_idle_connection() {
+        // The mechanism `-w` relies on inside pipe_tcp/run_tls_connect: a read
+        // timeout on a (cloned) TCP handle must return an Err promptly on a
+        // silent-but-open peer, rather than block forever. Verified on the real
+        // platform, deterministically (no shell pipes/fifos).
+        use std::net::{TcpListener, TcpStream};
+        use std::time::Instant;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Peer: accept, then hold the connection open and silent for 1s.
+        let h = thread::spawn(move || {
+            if let Ok((sock, _)) = listener.accept() {
+                thread::sleep(Duration::from_secs(1));
+                drop(sock);
+            }
+        });
+        let stream = TcpStream::connect(addr).unwrap();
+        let mut reader = stream.try_clone().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let start = Instant::now();
+        let mut buf = [0u8; 64];
+        let r = reader.read(&mut buf);
+        let elapsed = start.elapsed();
+        assert!(r.is_err(), "idle read should time out, got {r:?}");
+        assert!(
+            elapsed < Duration::from_millis(900),
+            "read-timeout did not fire promptly: {elapsed:?}"
+        );
+        drop(stream);
+        let _ = h.join();
+    }
+
+    #[test]
+    fn cli_parses_wait_keepopen_crlf() {
+        let c =
+            Cli::try_parse_from(["rustycap", "-w", "5", "-k", "--crlf", "host", "80"]).unwrap();
+        assert_eq!(c.wait, Some(5));
+        assert!(c.keep_open);
+        assert!(c.crlf);
+        let d = Cli::try_parse_from(["rustycap", "host", "80"]).unwrap();
+        assert_eq!(d.wait, None);
+        assert!(!d.keep_open);
+        assert!(!d.crlf);
     }
 }

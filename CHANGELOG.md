@@ -4,6 +4,34 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.122.0] - 2026-12-03
+
+**rustycap ergonomics — `-w` idle/connect timeout, `-k` keep-open, `--crlf`.**
+The first of two companion-tool follow-up releases (rustyping is next). Brings
+rustycap closer to `ncat`'s everyday switches, all self-contained (no new deps):
+
+- **`-w, --wait <SECS>`** — a read timeout so a silent connection closes instead
+  of hanging forever, and doubles as a connect timeout (a filtered port fails
+  fast on the SYN instead of waiting out the OS default). Applies to plain TCP,
+  UDP, and `--ssl`.
+- **`-k, --keep-open`** — in listen mode, keep accepting successive peers
+  instead of exiting after the first (handy for logging inbound connections to
+  stdout). Each peer is served to completion before the next is accepted; stdin
+  is attached to the connection currently being served.
+- **`--crlf`** — translate outbound bare LF to CRLF (leaving existing CRLF
+  intact) for hand-typed SMTP/HTTP sessions.
+
+`--exec`/`--sh-exec` (command relay) is deliberately NOT added — a backdoor
+primitive, out of scope for this recon tool.
+
+Tests: +6 (crlf correctness incl. a seeded fuzz pass, `-w`/`-k`/`--crlf` parse,
+and a deterministic read-timeout integration test proving the idle timeout
+fires on a silent-but-open peer). rustycap now 19 unit/integration tests; all
+bins green; `clippy -D warnings` clean (also fixed a pre-existing
+`io::Error::new(Other, _)` the 1.99 lint now flags). Loopback smoke confirmed:
+`--crlf` emits `0d 0a`, `-k` accepts a 2nd connection, `-w` connect timeout
+fires at 2s. guide.rs synced.
+
 ## [0.121.0] - 2026-12-03
 
 **`rustycap --ssl` — client TLS wrap.** The flagged v0.118.0 follow-up. Wraps

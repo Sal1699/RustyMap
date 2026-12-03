@@ -613,7 +613,9 @@ pub fn print_guide() {
     line("rustyping HOST        Probe/latenza TCP-connect o --udp (nping-style)");
     line("                      -p PORTA -c N --delay/--timeout MS; stats loss+rtt");
     line("rustycap HOST PORT    Relay dati TCP/UDP connect; `-l [PORTA]` = listen;");
-    line("                      -u UDP, -v verbose, --hex dump, --ssl (TLS client) (ncat-style)");
+    line("                      -u UDP, -v verbose, --hex dump, --ssl (TLS client);");
+    line("                      -w SEC idle/connect-timeout, -k keep-open (listen),");
+    line("                      --crlf (LF->CRLF per SMTP/HTTP manuali) (ncat-style)");
 
     section("ALTRO");
     line("--help                Help breve (clap)");
