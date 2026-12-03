@@ -4,6 +4,33 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.120.6] - 2026-12-03
+
+**Hardening — follow-up audit (`.expect`/`.unwrap` + untrusted-file parsers).**
+A sweep of `.expect()` on runtime data and of the APK/IPA file parsers found
+two more real issues.
+
+### Fixed — two more scan-killer `.expect`s
+The idle (`--sI`) and UDP (`--sU`) dispatchers still did
+`spawn_blocking(scan).await.expect("scan thread panicked")` — the same bug
+class the Phase-4 fix only addressed in the raw path. A panic scanning one
+host re-panicked via `.expect`, aborting the whole run. Both now degrade to a
+reported-down host. (Audited all `.expect` sites; the rest are on static
+config / fixed-size keys / child stdout / tests — not runtime-fallible.)
+
+### Fixed — out-of-bounds read in the IPA Mach-O parser
+`ipa_scan::parse_macho` read `bytes[16..20]` for a 32-bit fat header
+(`0xCAFEBABE`) after only a `len < 8` guard, so a truncated `.ipa` slice
+(8–19 bytes) panicked. Added the missing `len < 20` check (the 64-bit branch
+already had its `< 24`). `.ipa` files are attacker-supplied.
+
+### Hardening — `apk_scan` reviewed and found safe
+Bounds-checked, uses `checked_mul` for the UTF-16 length and `as_chunks::<2>()`
+(safe fixed-size chunks). Added a Mach-O parser fuzz test (random/truncated,
+incl. all fat/thin magics + the exact 32-bit-fat trigger).
+
+751 rustymap unit (+1) + companion bins + 4 integration green.
+
 ## [0.120.5] - 2026-12-02
 
 **Hardening pass — fuzz corpus extended to the remaining response parsers.**

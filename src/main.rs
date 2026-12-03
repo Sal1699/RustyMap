@@ -4314,11 +4314,26 @@ async fn run_idle(
     for t in targets {
         let ports = Arc::clone(&ports);
         let scanner_arc = Arc::clone(&scanner_arc);
+        let panic_target = t.clone();
         let r = tokio::task::spawn_blocking(move || {
             idle_scan::run_idle_scan(t, ports, scanner_arc, zombie_port, timeout_dur)
         })
         .await
-        .expect("scan thread panicked");
+        // spawn_blocking isolates a panic into a JoinError; degrade to a
+        // reported-down host instead of re-panicking (which would abort the
+        // whole scan). Same fix as the raw/connect/syn dispatchers.
+        .unwrap_or_else(|_| {
+            eprintln!("[!] idle scan of {} panicked — host skipped (reported down)", panic_target.ip);
+            HostResult {
+                target: panic_target,
+                up: false,
+                ports: vec![],
+                elapsed: std::time::Duration::ZERO,
+                os: None,
+                device: None,
+                mac: None,
+            }
+        });
         out.push(r);
     }
     out
@@ -4335,11 +4350,25 @@ async fn run_udp(
     for t in targets {
         let ports = Arc::clone(&ports);
         let scanner_arc = Arc::clone(&scanner_arc);
+        let panic_target = t.clone();
         let r = tokio::task::spawn_blocking(move || {
             udp_scan::run_udp_scan(t, ports, scanner_arc, timeout_dur, parallel)
         })
         .await
-        .expect("scan thread panicked");
+        // As above: a panicked UDP scan of one host degrades to reported-down
+        // instead of aborting the whole sweep.
+        .unwrap_or_else(|_| {
+            eprintln!("[!] udp scan of {} panicked — host skipped (reported down)", panic_target.ip);
+            HostResult {
+                target: panic_target,
+                up: false,
+                ports: vec![],
+                elapsed: std::time::Duration::ZERO,
+                os: None,
+                device: None,
+                mac: None,
+            }
+        });
         out.push(r);
     }
     out

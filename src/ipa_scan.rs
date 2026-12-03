@@ -153,6 +153,12 @@ fn parse_macho(bytes: &[u8]) -> Option<MachOInfo> {
     match u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) {
         0xCAFE_BABE => {
             // 32-bit fat: fat_arch[0].offset is a big-endian u32 at byte 16.
+            // Bounds-check before reading byte 16 — a truncated fat header
+            // (magic present, < 20 bytes) would otherwise panic. (The 64-bit
+            // branch below already guards with `< 24`.)
+            if bytes.len() < 20 {
+                return None;
+            }
             let off = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) as usize;
             let mut info = bytes.get(off..).and_then(parse_thin_macho)?;
             let arches = fat_arches(bytes, 20); // fat_arch = 20 bytes
@@ -514,6 +520,32 @@ pub fn print_report(r: &IpaReport) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_macho_never_panics_fuzz() {
+        // Hardening: .ipa Mach-O images are attacker-supplied files. Truncated
+        // or crafted headers must never panic. (Regression: a 32-bit fat magic
+        // with 8..20 bytes used to read bytes[16] out of bounds.)
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        let magics: [u32; 6] = [
+            0xFEED_FACE, 0xFEED_FACF, 0xCEFA_EDFE, 0xCFFA_EDFE, 0xCAFE_BABE, 0xCAFE_BABF,
+        ];
+        let mut rng = StdRng::seed_from_u64(0x1DA_FACE);
+        for _ in 0..5000 {
+            let len = rng.gen_range(0..160);
+            let mut b: Vec<u8> = (0..len).map(|_| rng.gen::<u8>()).collect();
+            if b.len() >= 4 && rng.gen_bool(0.6) {
+                let m = magics[rng.gen_range(0..magics.len())].to_be_bytes();
+                b[0..4].copy_from_slice(&m);
+            }
+            let _ = parse_macho(&b);
+            let _ = parse_thin_macho(&b);
+            let _ = is_macho_magic(&b);
+        }
+        // Targeted: 32-bit fat magic, length in 8..20 (the exact pre-fix panic).
+        let _ = parse_macho(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 0, 0, 0]);
+    }
     use plist::Value;
 
     fn dict_from_pairs(pairs: Vec<(&str, Value)>) -> plist::Dictionary {
