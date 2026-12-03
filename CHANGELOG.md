@@ -4,6 +4,27 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.121.0] - 2026-12-03
+
+**`rustycap --ssl` — client TLS wrap.** The flagged v0.118.0 follow-up. Wraps
+the TCP connection in TLS (rustls, reusing the same `ring` provider + an
+accept-any-cert verifier the main scanner uses — certificate verification is
+off, like `ncat --ssl`, because this is a recon tool). Lets you banner-grab or
+relay to HTTPS / IMAPS / SMTPS / any TLS service:
+```
+printf 'GET / HTTP/1.0\r\nHost: h\r\n\r\n' | rustycap --ssl h 443
+rustycap --ssl h 993 </dev/null      # read the IMAPS greeting
+```
+Scope: **connect-only, request/response** — stdin is sent, then the response
+is relayed to stdout (empty stdin just reads the server's TLS greeting).
+`--ssl` with `--udp` (no DTLS) or `--listen` (needs a server cert) is rejected
+with a clear message. Full-duplex interactive TLS and TLS-listen remain
+documented follow-ups.
+
+Tests: +3 (precheck rejects udp/listen, flag parse, ServerName for host/IP/
+empty). rustycap now 13 unit tests; all bins + integration green; release LTO
+build clean.
+
 ## [0.120.6] - 2026-12-03
 
 **Hardening — follow-up audit (`.expect`/`.unwrap` + untrusted-file parsers).**

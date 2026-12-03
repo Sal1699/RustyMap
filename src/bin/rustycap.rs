@@ -4,15 +4,24 @@
 //! listen) and pipe it to stdin/stdout. Useful for banner-grabbing, quick
 //! listeners, and moving bytes during an engagement.
 //!
-//! MVP scope: TCP connect/listen, UDP connect/listen, verbose notices, and a
-//! `--hex` dump of received data. Deliberate follow-ups (noted, not faked):
-//! `--ssl` (rustls TLS wrap) and `--exec`/`--sh-exec` (command relay) — the
-//! latter is a backdoor primitive, so it ships only once asked for explicitly.
+//! MVP scope: TCP connect/listen, UDP connect/listen, verbose notices, a
+//! `--hex` dump of received data, and `--ssl` client TLS (connect-only,
+//! request/response). Deliberate follow-ups (noted, not faked): full-duplex
+//! interactive TLS and `--ssl` listen (needs a server cert), plus
+//! `--exec`/`--sh-exec` (command relay) — a backdoor primitive, so it ships
+//! only once asked for explicitly.
 
 use clap::Parser;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{
+    ClientConfig, ClientConnection, DigitallySignedStruct, Error as RustlsError, SignatureScheme,
+    StreamOwned,
+};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::thread;
 
 #[derive(Parser, Debug)]
@@ -37,6 +46,14 @@ struct Cli {
     /// Hex-dump received data (offset / hex / ASCII) instead of raw bytes
     #[arg(long)]
     hex: bool,
+
+    /// Wrap the connection in TLS (rustls; certificate verification DISABLED,
+    /// like `ncat --ssl` — this is a recon tool). Connect-only and
+    /// request/response: pipe your request on stdin, then the response is
+    /// written to stdout (empty stdin just reads the server's TLS greeting,
+    /// e.g. an IMAPS/SMTPS banner).
+    #[arg(long)]
+    ssl: bool,
 
     /// Port (alternative to the positional port; handy for `-l -p PORT`)
     #[arg(short = 'p', long = "port")]
@@ -200,6 +217,117 @@ fn run_udp(sock: UdpSocket, hexmode: bool) {
     }
 }
 
+/// Recon TLS: accept any server certificate (we're probing, not consuming).
+#[derive(Debug)]
+struct AcceptAny;
+
+impl ServerCertVerifier for AcceptAny {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, RustlsError> {
+        Ok(ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, RustlsError> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, RustlsError> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        vec![
+            SignatureScheme::RSA_PKCS1_SHA256,
+            SignatureScheme::RSA_PKCS1_SHA384,
+            SignatureScheme::RSA_PKCS1_SHA512,
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+            SignatureScheme::ECDSA_NISTP384_SHA384,
+            SignatureScheme::RSA_PSS_SHA256,
+            SignatureScheme::RSA_PSS_SHA384,
+            SignatureScheme::RSA_PSS_SHA512,
+            SignatureScheme::ED25519,
+        ]
+    }
+}
+
+fn tls_client_config() -> Arc<ClientConfig> {
+    let provider = rustls::crypto::ring::default_provider();
+    let cfg = ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .expect("rustls default protocol versions")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AcceptAny))
+        .with_no_client_auth();
+    Arc::new(cfg)
+}
+
+fn server_name_for(host: &str) -> ServerName<'static> {
+    // Accepts an IP or a DNS name; falls back to a placeholder (verification is
+    // off, so the SNI value only steers the server's vhost selection).
+    ServerName::try_from(host.to_string())
+        .unwrap_or_else(|_| ServerName::try_from("localhost".to_string()).unwrap())
+}
+
+/// `--ssl` is connect-only and TCP-only for now.
+fn ssl_precheck(ssl: bool, udp: bool, listen: bool) -> Result<(), &'static str> {
+    if ssl && udp {
+        return Err("--ssl cannot be combined with --udp (no DTLS)");
+    }
+    if ssl && listen {
+        return Err("--ssl is connect-only for now (TLS listen needs a server certificate)");
+    }
+    Ok(())
+}
+
+/// TLS client over an already-connected TCP stream, request/response style:
+/// send all of stdin (empty is fine), then relay the response to stdout.
+fn run_tls_connect(stream: TcpStream, host: &str, hexmode: bool) -> std::io::Result<()> {
+    let conn = ClientConnection::new(tls_client_config(), server_name_for(host))
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    let mut tls = StreamOwned::new(conn, stream);
+
+    let mut req = Vec::new();
+    std::io::stdin().read_to_end(&mut req)?;
+    if !req.is_empty() {
+        tls.write_all(&req)?;
+        tls.flush()?;
+    }
+
+    let mut stdout = std::io::stdout();
+    let mut buf = [0u8; 8192];
+    loop {
+        match tls.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let _ = if hexmode {
+                    stdout.write_all(hexdump(&buf[..n]).as_bytes())
+                } else {
+                    stdout.write_all(&buf[..n])
+                };
+                let _ = stdout.flush();
+            }
+            // A peer that closes without a TLS close_notify surfaces as
+            // UnexpectedEof — that's a normal end of stream here, not an error.
+            Err(ref e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 fn vnote(verbose: bool, msg: &str) {
     if verbose {
         eprintln!("rustycap: {msg}");
@@ -208,6 +336,11 @@ fn vnote(verbose: bool, msg: &str) {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+
+    if let Err(e) = ssl_precheck(cli.ssl, cli.udp, cli.listen) {
+        eprintln!("rustycap: {e}");
+        return ExitCode::from(2);
+    }
 
     let endpoint = match resolve(cli.listen, cli.port_opt, cli.a.clone(), cli.b) {
         Ok(e) => e,
@@ -248,7 +381,15 @@ fn main() -> ExitCode {
                     }
                 };
                 vnote(cli.verbose, &format!("connected to {}:{}", addr.ip(), port));
-                pipe_tcp(stream, cli.hex);
+                if cli.ssl {
+                    vnote(cli.verbose, "starting TLS (cert verification disabled)");
+                    if let Err(e) = run_tls_connect(stream, &host, cli.hex) {
+                        eprintln!("rustycap: tls {host}:{port}: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                } else {
+                    pipe_tcp(stream, cli.hex);
+                }
             }
         }
         Endpoint::Listen { host, port } => {
@@ -393,5 +534,30 @@ mod tests {
             }
         }
         let _ = hexdump(&vec![0u8; 100_000]);
+    }
+
+    #[test]
+    fn ssl_precheck_connect_tcp_only() {
+        assert!(ssl_precheck(true, false, false).is_ok()); // --ssl connect TCP
+        assert!(ssl_precheck(true, true, false).is_err()); // --ssl + --udp
+        assert!(ssl_precheck(true, false, true).is_err()); // --ssl + --listen
+        assert!(ssl_precheck(false, true, true).is_ok()); // no --ssl → unaffected
+    }
+
+    #[test]
+    fn cli_parses_ssl_flag() {
+        let c = Cli::try_parse_from(["rustycap", "--ssl", "host", "443"]).unwrap();
+        assert!(c.ssl);
+        let d = Cli::try_parse_from(["rustycap", "host", "80"]).unwrap();
+        assert!(!d.ssl);
+    }
+
+    #[test]
+    fn server_name_accepts_host_and_ip() {
+        // Both a DNS name and an IP must produce a ServerName (no panic/fallback
+        // loop); an empty string falls back to the placeholder.
+        let _ = server_name_for("example.com");
+        let _ = server_name_for("10.0.0.1");
+        let _ = server_name_for("");
     }
 }
