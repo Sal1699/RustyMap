@@ -13,6 +13,8 @@
 use clap::Parser;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Parser, Debug)]
@@ -33,11 +35,12 @@ struct Cli {
     #[arg(long, group = "mode")]
     udp: bool,
 
-    /// Destination port
-    #[arg(short = 'p', long, default_value_t = 80)]
-    port: u16,
+    /// Destination port(s): single, comma list, or range — e.g. `80`,
+    /// `22,80,443`, `8000-8010` (ranges capped at 1024 ports)
+    #[arg(short = 'p', long, default_value = "80")]
+    port: String,
 
-    /// Number of probes to send (0 = until interrupted is NOT supported; use a count)
+    /// Probes to send per port (0 = run continuously until Ctrl-C)
     #[arg(short = 'c', long, default_value_t = 5)]
     count: u32,
 
@@ -148,13 +151,79 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
+/// Parse a port spec into an ordered, de-duplicated list. Accepts a single
+/// port, a comma list, and `A-B` ranges (reversed ranges are tolerated).
+/// Ranges are capped so a typo like `1-65535` can't explode the probe plan.
+fn parse_ports(spec: &str) -> Result<Vec<u16>, String> {
+    const MAX_RANGE: u32 = 1024;
+    let mut out: Vec<u16> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for tok in spec.split(',') {
+        let tok = tok.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        if let Some((a, b)) = tok.split_once('-') {
+            let start: u16 = a
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid port '{}'", a.trim()))?;
+            let end: u16 = b
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid port '{}'", b.trim()))?;
+            let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
+            if (hi as u32 - lo as u32) + 1 > MAX_RANGE {
+                return Err(format!("port range '{tok}' too large (max {MAX_RANGE})"));
+            }
+            for p in lo..=hi {
+                if seen.insert(p) {
+                    out.push(p);
+                }
+            }
+        } else {
+            let p: u16 = tok
+                .parse()
+                .map_err(|_| format!("invalid port '{tok}'"))?;
+            if seen.insert(p) {
+                out.push(p);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err("no ports specified".to_string());
+    }
+    Ok(out)
+}
+
+/// Sleep up to `ms` milliseconds but wake early (in <=100ms steps) if the run
+/// flag is cleared, so Ctrl-C during a long `--delay` feels immediate.
+fn interruptible_sleep(ms: u64, running: &AtomicBool) {
+    let mut left = ms;
+    while left > 0 && running.load(Ordering::SeqCst) {
+        let chunk = left.min(100);
+        std::thread::sleep(Duration::from_millis(chunk));
+        left -= chunk;
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let proto = if cli.udp { "udp" } else { "tcp" };
 
-    let addr: SocketAddr = match (cli.host.as_str(), cli.port).to_socket_addrs() {
+    let ports = match parse_ports(&cli.port) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("rustyping: {e}");
+            return ExitCode::from(2);
+        }
+    };
+
+    // Resolve the host once (using the first port) and reuse the IP for every
+    // port, so a multi-port run does a single DNS lookup.
+    let ip = match (cli.host.as_str(), ports[0]).to_socket_addrs() {
         Ok(mut it) => match it.next() {
-            Some(a) => a,
+            Some(a) => a.ip(),
             None => {
                 eprintln!("rustyping: could not resolve {}", cli.host);
                 return ExitCode::from(2);
@@ -166,52 +235,79 @@ fn main() -> ExitCode {
         }
     };
 
+    let continuous = cli.count == 0;
+    let count_label = if continuous {
+        "continuous (Ctrl-C to stop)".to_string()
+    } else {
+        format!("{} probe(s)/port", cli.count)
+    };
     println!(
-        "rustyping {} {} ({}:{}) — {} probe(s)",
-        proto, cli.host, addr.ip(), cli.port, cli.count
+        "rustyping {} {} ({}) — port(s) [{}] — {}",
+        proto, cli.host, ip, cli.port, count_label
     );
+
+    // Ctrl-C flips the flag so the loop stops cleanly and still prints a summary.
+    let running = Arc::new(AtomicBool::new(true));
+    {
+        let r = running.clone();
+        let _ = ctrlc::set_handler(move || r.store(false, Ordering::SeqCst));
+    }
 
     let timeout = Duration::from_millis(cli.timeout.max(1));
     let mut rtts: Vec<Duration> = Vec::new();
-    let mut received = 0u32;
+    let mut sent = 0u64;
+    let mut received = 0u64;
 
-    for seq in 1..=cli.count {
-        let outcome = if cli.udp {
-            udp_probe(addr, cli.data.as_bytes(), timeout)
-        } else {
-            tcp_probe(addr, timeout)
-        };
-        if outcome.received() {
-            received += 1;
+    let mut seq = 1u64;
+    'outer: loop {
+        if !running.load(Ordering::SeqCst) {
+            break;
         }
-        if let Some(r) = outcome.rtt() {
-            rtts.push(r);
-            println!(
-                "probe {} {}:{} seq={} {} rtt={:.2}ms",
-                proto, addr.ip(), cli.port, seq, outcome.label(), ms(r)
-            );
-        } else {
-            println!(
-                "probe {} {}:{} seq={} {}",
-                proto, addr.ip(), cli.port, seq, outcome.label()
-            );
+        if !continuous && seq > cli.count as u64 {
+            break;
         }
-        if seq < cli.count {
-            std::thread::sleep(Duration::from_millis(cli.delay));
+        for &port in &ports {
+            if !running.load(Ordering::SeqCst) {
+                break 'outer;
+            }
+            let addr = SocketAddr::new(ip, port);
+            let outcome = if cli.udp {
+                udp_probe(addr, cli.data.as_bytes(), timeout)
+            } else {
+                tcp_probe(addr, timeout)
+            };
+            sent += 1;
+            if outcome.received() {
+                received += 1;
+            }
+            if let Some(r) = outcome.rtt() {
+                rtts.push(r);
+                println!(
+                    "probe {} {}:{} seq={} {} rtt={:.2}ms",
+                    proto, ip, port, seq, outcome.label(), ms(r)
+                );
+            } else {
+                println!(
+                    "probe {} {}:{} seq={} {}",
+                    proto, ip, port, seq, outcome.label()
+                );
+            }
         }
+        // Delay before the next round (never after the final bounded round).
+        let more = continuous || seq < cli.count as u64;
+        if more && running.load(Ordering::SeqCst) {
+            interruptible_sleep(cli.delay, &running);
+        }
+        seq += 1;
     }
 
-    let sent = cli.count;
     let loss = if sent > 0 {
         100.0 * (sent - received) as f64 / sent as f64
     } else {
         0.0
     };
     println!("\n--- {} rustyping statistics ---", cli.host);
-    print!(
-        "{} probes sent, {} received, {:.0}% loss",
-        sent, received, loss
-    );
+    print!("{} probes sent, {} received, {:.0}% loss", sent, received, loss);
     if let Some((mn, av, mx)) = rtt_stats(&rtts) {
         println!(
             " | rtt min/avg/max = {:.2}/{:.2}/{:.2} ms",
@@ -262,7 +358,7 @@ mod tests {
     #[test]
     fn cli_defaults_tcp_port_80() {
         let c = Cli::try_parse_from(["rustyping", "example.com"]).unwrap();
-        assert_eq!(c.port, 80);
+        assert_eq!(c.port, "80");
         assert_eq!(c.count, 5);
         assert!(!c.udp);
     }
@@ -271,7 +367,69 @@ mod tests {
     fn cli_udp_and_count() {
         let c = Cli::try_parse_from(["rustyping", "--udp", "-p", "53", "-c", "3", "h"]).unwrap();
         assert!(c.udp);
-        assert_eq!(c.port, 53);
+        assert_eq!(c.port, "53");
         assert_eq!(c.count, 3);
+    }
+
+    #[test]
+    fn cli_count_zero_is_continuous() {
+        let c = Cli::try_parse_from(["rustyping", "-c", "0", "h"]).unwrap();
+        assert_eq!(c.count, 0);
+    }
+
+    #[test]
+    fn cli_multiport_and_range_parse() {
+        let c =
+            Cli::try_parse_from(["rustyping", "-p", "22,80,443,8000-8002", "h"]).unwrap();
+        assert_eq!(c.port, "22,80,443,8000-8002");
+    }
+
+    #[test]
+    fn parse_ports_single() {
+        assert_eq!(parse_ports("80").unwrap(), vec![80]);
+    }
+
+    #[test]
+    fn parse_ports_list_keeps_order_and_dedupes() {
+        assert_eq!(parse_ports("443,80,443,22").unwrap(), vec![443, 80, 22]);
+    }
+
+    #[test]
+    fn parse_ports_range_inclusive() {
+        assert_eq!(parse_ports("8000-8003").unwrap(), vec![8000, 8001, 8002, 8003]);
+    }
+
+    #[test]
+    fn parse_ports_reversed_range_tolerated() {
+        assert_eq!(parse_ports("25-22").unwrap(), vec![22, 23, 24, 25]);
+    }
+
+    #[test]
+    fn parse_ports_mixed_dedupes_across_tokens() {
+        // 80 appears both standalone and inside the range: kept once, in order.
+        assert_eq!(parse_ports("80,79-81").unwrap(), vec![80, 79, 81]);
+    }
+
+    #[test]
+    fn parse_ports_skips_empty_tokens() {
+        // Empty tokens between commas are skipped, not an error.
+        assert_eq!(parse_ports("22,,80").unwrap(), vec![22, 80]);
+    }
+
+    #[test]
+    fn parse_ports_rejects_garbage_and_empty() {
+        assert!(parse_ports("notaport").is_err());
+        assert!(parse_ports("").is_err());
+        assert!(parse_ports(",,").is_err()); // only empties -> nothing specified
+        assert!(parse_ports("1-").is_err());
+        assert!(parse_ports("-5").is_err());
+        assert!(parse_ports("70000").is_err()); // > u16::MAX
+    }
+
+    #[test]
+    fn parse_ports_caps_huge_range() {
+        assert!(parse_ports("1-65535").is_err());
+        // exactly at the cap (1024 ports) is allowed
+        assert_eq!(parse_ports("1-1024").unwrap().len(), 1024);
     }
 }

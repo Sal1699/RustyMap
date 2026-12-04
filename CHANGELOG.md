@@ -4,6 +4,29 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.123.0] - 2026-12-04
+
+**rustyping — multi-port probing and continuous mode (`-c 0`).** The second
+companion-tool follow-up release. Brings rustyping in line with `nping`'s
+everyday target/loop switches:
+
+- **Multi-port `-p`** now accepts a single port, a comma list, or `A-B` ranges
+  — e.g. `-p 22,80,443`, `-p 8000-8010`, or a mix. Ports are de-duplicated and
+  probed in the order given; each round hits every port once, and the summary
+  aggregates loss/RTT across them. Reversed ranges (`25-22`) are tolerated;
+  ranges are capped at 1024 ports so a typo like `1-65535` can't explode the
+  plan. The host is resolved once and the IP reused for every port.
+- **`-c 0` = continuous** — probe until Ctrl-C instead of a fixed count. A
+  Ctrl-C handler (via the `ctrlc` crate, already a dependency) stops the loop
+  cleanly and still prints the statistics summary. A long `--delay` is slept in
+  small steps so the interrupt feels immediate.
+
+Tests: +10 (parse_ports: single/list/range/reversed/dedupe-across-tokens/
+empty-token skip/garbage+empty reject/1024 cap; `-c 0` and multi-port spec
+parse). rustyping now 15 unit tests; `clippy -D warnings` clean; all bins green.
+Loopback smoke: a 3-port round aggregates correctly, and `-c 0` loops across
+rounds (seq increments). guide.rs synced.
+
 ## [0.122.0] - 2026-12-03
 
 **rustycap ergonomics — `-w` idle/connect timeout, `-k` keep-open, `--crlf`.**

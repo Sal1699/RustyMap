@@ -611,7 +611,8 @@ pub fn print_guide() {
 
     section("TOOL COMPAGNI (binari separati, build insieme a rustymap)");
     line("rustyping HOST        Probe/latenza TCP-connect o --udp (nping-style)");
-    line("                      -p PORTA -c N --delay/--timeout MS; stats loss+rtt");
+    line("                      -p 80,443,8000-8010 multi-porta/range, -c N (0=continuo");
+    line("                      fino a Ctrl-C), --delay/--timeout MS; stats loss+rtt");
     line("rustycap HOST PORT    Relay dati TCP/UDP connect; `-l [PORTA]` = listen;");
     line("                      -u UDP, -v verbose, --hex dump, --ssl (TLS client);");
     line("                      -w SEC idle/connect-timeout, -k keep-open (listen),");
