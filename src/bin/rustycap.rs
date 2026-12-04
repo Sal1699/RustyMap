@@ -21,12 +21,14 @@ use rustls::{
     ClientConfig, ClientConnection, Connection, DigitallySignedStruct, Error as RustlsError,
     ServerConfig, ServerConnection, SignatureScheme,
 };
+use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use x509_parser::prelude::*;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -71,6 +73,23 @@ struct Cli {
     /// Translate outbound LF to CRLF (handy for manual SMTP/HTTP sessions).
     #[arg(long = "crlf")]
     crlf: bool,
+
+    /// Only receive: never read stdin / send to the peer (ideal with `-k` to
+    /// log inbound connections; also avoids per-connection stdin threads).
+    #[arg(long = "recv-only", conflicts_with = "send_only")]
+    recv_only: bool,
+
+    /// Only send: relay stdin to the peer and ignore anything it sends back.
+    #[arg(long = "send-only")]
+    send_only: bool,
+
+    /// Force IPv4 when the host resolves to both A and AAAA records.
+    #[arg(short = '4', long = "ipv4", conflicts_with = "ipv6")]
+    ipv4: bool,
+
+    /// Force IPv6 when the host resolves to both A and AAAA records.
+    #[arg(short = '6', long = "ipv6")]
+    ipv6: bool,
 
     /// Port (alternative to the positional port; handy for `-l -p PORT`)
     #[arg(short = 'p', long = "port")]
@@ -126,6 +145,25 @@ fn resolve(
     }
 }
 
+/// Resolve `host:port` to one socket address, honouring `-4`/`-6` when the host
+/// has both A and AAAA records (`want4`/`want6` are mutually exclusive). With
+/// neither set, takes the first address the resolver returns.
+fn resolve_addr(
+    host: &str,
+    port: u16,
+    want4: bool,
+    want6: bool,
+) -> std::io::Result<SocketAddr> {
+    let addrs = (host, port).to_socket_addrs()?;
+    let pick = addrs.into_iter().find(|a| {
+        (want4 && a.is_ipv4()) || (want6 && a.is_ipv6()) || (!want4 && !want6)
+    });
+    pick.ok_or_else(|| {
+        let fam = if want4 { "IPv4" } else { "IPv6" };
+        std::io::Error::other(format!("no {fam} address for {host}:{port}"))
+    })
+}
+
 /// Classic 16-byte hex+ASCII dump, one line per 16 bytes.
 fn hexdump(bytes: &[u8]) -> String {
     let mut out = String::new();
@@ -162,11 +200,44 @@ fn crlf_translate(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Bidirectional copy between stdin/stdout and a TCP stream. Returns when the
-/// peer closes its side (the detached stdin reader dies with the process). An
-/// idle `wait` applies a read timeout so a quiet connection closes; `crlf`
-/// translates outbound LF→CRLF.
-fn pipe_tcp(stream: TcpStream, hexmode: bool, crlf: bool, wait: Option<u64>) {
+/// stdin → TCP writer pump (shared by full-duplex and `--send-only`). Half-
+/// closes the write side on stdin EOF. `crlf` translates outbound LF→CRLF.
+fn stdin_to_tcp(writer: &mut TcpStream, crlf: bool) {
+    let mut stdin = std::io::stdin();
+    let mut buf = [0u8; 8192];
+    loop {
+        match stdin.read(&mut buf) {
+            Ok(0) => {
+                let _ = writer.shutdown(Shutdown::Write);
+                break;
+            }
+            Ok(n) => {
+                let data = if crlf {
+                    crlf_translate(&buf[..n])
+                } else {
+                    buf[..n].to_vec()
+                };
+                if writer.write_all(&data).is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+/// Copy between stdin/stdout and a TCP stream. Default is full-duplex (stdin→
+/// peer in a detached thread, peer→stdout here). `recv_only` skips the stdin
+/// pump entirely (no per-connection thread); `send_only` runs only the stdin
+/// pump and never reads the peer. An idle `wait` applies a read timeout.
+fn pipe_tcp(
+    stream: TcpStream,
+    hexmode: bool,
+    crlf: bool,
+    wait: Option<u64>,
+    recv_only: bool,
+    send_only: bool,
+) {
     let mut reader = match stream.try_clone() {
         Ok(r) => r,
         Err(_) => return,
@@ -175,29 +246,17 @@ fn pipe_tcp(stream: TcpStream, hexmode: bool, crlf: bool, wait: Option<u64>) {
         let _ = reader.set_read_timeout(Some(Duration::from_secs(w.max(1))));
     }
     let mut writer = stream;
-    thread::spawn(move || {
-        let mut stdin = std::io::stdin();
-        let mut buf = [0u8; 8192];
-        loop {
-            match stdin.read(&mut buf) {
-                Ok(0) => {
-                    let _ = writer.shutdown(Shutdown::Write);
-                    break;
-                }
-                Ok(n) => {
-                    let data = if crlf {
-                        crlf_translate(&buf[..n])
-                    } else {
-                        buf[..n].to_vec()
-                    };
-                    if writer.write_all(&data).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
+
+    if send_only {
+        stdin_to_tcp(&mut writer, crlf);
+        return;
+    }
+    if !recv_only {
+        thread::spawn(move || {
+            let mut w = writer;
+            stdin_to_tcp(&mut w, crlf);
+        });
+    }
 
     let mut stdout = std::io::stdout();
     let mut buf = [0u8; 8192];
@@ -217,37 +276,55 @@ fn pipe_tcp(stream: TcpStream, hexmode: bool, crlf: bool, wait: Option<u64>) {
     }
 }
 
+/// stdin → UDP send pump (socket must already be `connect`ed to the peer).
+fn stdin_to_udp(sock: &UdpSocket, crlf: bool) {
+    let mut stdin = std::io::stdin();
+    let mut buf = [0u8; 8192];
+    loop {
+        match stdin.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let data = if crlf {
+                    crlf_translate(&buf[..n])
+                } else {
+                    buf[..n].to_vec()
+                };
+                if sock.send(&data).is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+}
+
 /// UDP relay. In connect mode the peer is fixed; in listen mode we learn the
-/// peer from the first datagram, then stream both ways.
-fn run_udp(sock: UdpSocket, hexmode: bool, crlf: bool, wait: Option<u64>) {
+/// peer from the first datagram, then stream both ways. Honours
+/// `recv_only`/`send_only` like the TCP path.
+fn run_udp(
+    sock: UdpSocket,
+    hexmode: bool,
+    crlf: bool,
+    wait: Option<u64>,
+    recv_only: bool,
+    send_only: bool,
+) {
     if let Some(w) = wait {
         let _ = sock.set_read_timeout(Some(Duration::from_secs(w.max(1))));
     }
-    let send_sock = match sock.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    };
-    // stdin -> datagrams (socket must already be `connect`ed to the peer).
-    thread::spawn(move || {
-        let mut stdin = std::io::stdin();
-        let mut buf = [0u8; 8192];
-        loop {
-            match stdin.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let data = if crlf {
-                        crlf_translate(&buf[..n])
-                    } else {
-                        buf[..n].to_vec()
-                    };
-                    if send_sock.send(&data).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
+
+    if send_only {
+        stdin_to_udp(&sock, crlf);
+        return;
+    }
+    if !recv_only {
+        let send_sock = match sock.try_clone() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        thread::spawn(move || stdin_to_udp(&send_sock, crlf));
+    }
+
     let mut stdout = std::io::stdout();
     let mut buf = [0u8; 65536];
     loop {
@@ -356,6 +433,108 @@ fn tls_server_config() -> std::io::Result<Arc<ServerConfig>> {
     Ok(Arc::new(cfg))
 }
 
+/// Lowercase hex SHA-256 of some bytes (used for the peer cert fingerprint).
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut s = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+/// Print a short TLS/certificate summary to stderr (the `-v` recon payoff of
+/// `--ssl`): negotiated version + cipher, and — on connect — the peer (server)
+/// certificate's subject/issuer/self-signed?/validity/SANs/SHA-256. Best
+/// effort: anything that fails to parse is simply skipped.
+fn tls_recon_summary(conn: &Connection) {
+    if let Some(v) = conn.protocol_version() {
+        eprintln!("rustycap: tls version {v:?}");
+    }
+    if let Some(cs) = conn.negotiated_cipher_suite() {
+        eprintln!("rustycap: tls cipher {:?}", cs.suite());
+    }
+    let Some(certs) = conn.peer_certificates() else {
+        return;
+    };
+    let Some(leaf) = certs.first() else {
+        return;
+    };
+    eprintln!("rustycap: peer cert sha256 {}", sha256_hex(leaf.as_ref()));
+    eprintln!("rustycap: peer cert chain length {}", certs.len());
+    if let Ok((_, cert)) = x509_parser::parse_x509_certificate(leaf.as_ref()) {
+        eprintln!("rustycap: peer subject {}", cert.subject());
+        eprintln!("rustycap: peer issuer  {}", cert.issuer());
+        eprintln!(
+            "rustycap: peer self-signed {}",
+            cert.subject() == cert.issuer()
+        );
+        eprintln!(
+            "rustycap: peer validity {} .. {}",
+            cert.validity().not_before,
+            cert.validity().not_after
+        );
+        for ext in cert.extensions() {
+            if let ParsedExtension::SubjectAlternativeName(san) = ext.parsed_extension() {
+                let names: Vec<String> = san
+                    .general_names
+                    .iter()
+                    .map(|g| match g {
+                        GeneralName::DNSName(d) => format!("DNS:{d}"),
+                        GeneralName::IPAddress(ip) => format!("IP:{ip:?}"),
+                        other => format!("{other:?}"),
+                    })
+                    .collect();
+                if !names.is_empty() {
+                    eprintln!("rustycap: peer SAN {}", names.join(", "));
+                }
+            }
+        }
+    }
+}
+
+/// stdin → TLS writer pump (shared by full-duplex thread body and `--send-only`
+/// inline path). On stdin EOF sends TLS close_notify and half-closes the write
+/// side. `crlf` translates outbound LF→CRLF.
+fn stdin_to_tls(conn: &Mutex<Connection>, sock_w: &mut TcpStream, crlf: bool) {
+    let mut stdin = std::io::stdin();
+    let mut buf = [0u8; 16384];
+    loop {
+        match stdin.read(&mut buf) {
+            Ok(0) => {
+                if let Ok(mut c) = conn.lock() {
+                    c.send_close_notify();
+                    let _ = c.write_tls(sock_w);
+                }
+                let _ = sock_w.shutdown(Shutdown::Write);
+                break;
+            }
+            Ok(n) => {
+                let data = if crlf {
+                    crlf_translate(&buf[..n])
+                } else {
+                    buf[..n].to_vec()
+                };
+                let Ok(mut c) = conn.lock() else { break };
+                if c.writer().write_all(&data).is_err() {
+                    break;
+                }
+                let mut failed = false;
+                while c.wants_write() {
+                    if c.write_tls(sock_w).is_err() {
+                        failed = true;
+                        break;
+                    }
+                }
+                if failed {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+}
+
 /// Process all bytes already fed into `conn` and write any decrypted plaintext
 /// to `out` (hex-dumped when asked). Shared by the handshake drain and the
 /// read loop.
@@ -386,12 +565,16 @@ fn emit_decrypted(
 /// in this thread, concurrently. The TLS state machine is shared behind a
 /// mutex, but every blocking socket/stdin read happens WITHOUT the lock held,
 /// so the two directions never deadlock.
+#[allow(clippy::too_many_arguments)]
 fn run_tls_duplex(
     mut conn: Connection,
     stream: TcpStream,
     hexmode: bool,
     crlf: bool,
     wait: Option<u64>,
+    verbose: bool,
+    recv_only: bool,
+    send_only: bool,
 ) -> std::io::Result<()> {
     // 1. Handshake (blocking). `-w`, if given, also bounds a stalled handshake.
     let mut hs = stream.try_clone()?;
@@ -405,55 +588,37 @@ fn run_tls_duplex(
         conn.write_tls(&mut hs)?;
     }
 
-    // 2. Emit any application data the peer already sent during the handshake.
-    let mut out = std::io::stdout();
-    emit_decrypted(&mut conn, &mut out, hexmode)?;
-
-    // 3. Full-duplex. stdin->peer thread; peer->stdout in this thread.
-    let conn = Arc::new(Mutex::new(conn));
-    {
-        let conn_w = Arc::clone(&conn);
-        let mut sock_w = stream.try_clone()?;
-        thread::spawn(move || {
-            let mut stdin = std::io::stdin();
-            let mut buf = [0u8; 16384];
-            loop {
-                match stdin.read(&mut buf) {
-                    Ok(0) => {
-                        if let Ok(mut c) = conn_w.lock() {
-                            c.send_close_notify();
-                            let _ = c.write_tls(&mut sock_w);
-                        }
-                        let _ = sock_w.shutdown(Shutdown::Write);
-                        break;
-                    }
-                    Ok(n) => {
-                        let data = if crlf {
-                            crlf_translate(&buf[..n])
-                        } else {
-                            buf[..n].to_vec()
-                        };
-                        let Ok(mut c) = conn_w.lock() else { break };
-                        if c.writer().write_all(&data).is_err() {
-                            break;
-                        }
-                        let mut failed = false;
-                        while c.wants_write() {
-                            if c.write_tls(&mut sock_w).is_err() {
-                                failed = true;
-                                break;
-                            }
-                        }
-                        if failed {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
+    // Optional `-v` recon summary (negotiated version/cipher + peer cert).
+    if verbose {
+        tls_recon_summary(&conn);
     }
 
+    // 2. Emit any application data the peer already sent during the handshake
+    //    (skipped when we're only sending).
+    let mut out = std::io::stdout();
+    if !send_only {
+        emit_decrypted(&mut conn, &mut out, hexmode)?;
+    }
+
+    // 3. Shared state machine behind a mutex; blocking reads happen off-lock.
+    let conn = Arc::new(Mutex::new(conn));
+
+    // --send-only: run the stdin pump inline and never read the peer.
+    if send_only {
+        let mut sock_w = stream.try_clone()?;
+        stdin_to_tls(&conn, &mut sock_w, crlf);
+        return Ok(());
+    }
+
+    // Full-duplex default: stdin->peer in a detached thread (skipped when
+    // --recv-only, which also avoids a lingering per-connection stdin thread).
+    if !recv_only {
+        let conn_w = Arc::clone(&conn);
+        let mut sock_w = stream.try_clone()?;
+        thread::spawn(move || stdin_to_tls(&conn_w, &mut sock_w, crlf));
+    }
+
+    // peer->stdout in this thread.
     let mut sock_r = stream.try_clone()?;
     if let Some(w) = wait {
         let _ = sock_r.set_read_timeout(Some(Duration::from_secs(w.max(1))));
@@ -497,28 +662,54 @@ fn run_tls_duplex(
 }
 
 /// TLS client over an already-connected TCP stream (full-duplex).
+#[allow(clippy::too_many_arguments)]
 fn run_tls_connect(
     stream: TcpStream,
     host: &str,
     hexmode: bool,
     crlf: bool,
     wait: Option<u64>,
+    verbose: bool,
+    recv_only: bool,
+    send_only: bool,
 ) -> std::io::Result<()> {
     let conn = ClientConnection::new(tls_client_config(), server_name_for(host))
         .map_err(std::io::Error::other)?;
-    run_tls_duplex(Connection::from(conn), stream, hexmode, crlf, wait)
+    run_tls_duplex(
+        Connection::from(conn),
+        stream,
+        hexmode,
+        crlf,
+        wait,
+        verbose,
+        recv_only,
+        send_only,
+    )
 }
 
 /// TLS server over an accepted TCP stream (full-duplex), using a shared config.
+#[allow(clippy::too_many_arguments)]
 fn run_tls_server(
     stream: TcpStream,
     cfg: Arc<ServerConfig>,
     hexmode: bool,
     crlf: bool,
     wait: Option<u64>,
+    verbose: bool,
+    recv_only: bool,
+    send_only: bool,
 ) -> std::io::Result<()> {
     let conn = ServerConnection::new(cfg).map_err(std::io::Error::other)?;
-    run_tls_duplex(Connection::from(conn), stream, hexmode, crlf, wait)
+    run_tls_duplex(
+        Connection::from(conn),
+        stream,
+        hexmode,
+        crlf,
+        wait,
+        verbose,
+        recv_only,
+        send_only,
+    )
 }
 
 fn vnote(verbose: bool, msg: &str) {
@@ -545,9 +736,17 @@ fn main() -> ExitCode {
 
     match endpoint {
         Endpoint::Connect { host, port } => {
+            let target = match resolve_addr(&host, port, cli.ipv4, cli.ipv6) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("rustycap: resolve {host}:{port}: {e}");
+                    return ExitCode::from(2);
+                }
+            };
             if cli.udp {
-                let sock = match UdpSocket::bind("0.0.0.0:0").and_then(|s| {
-                    s.connect((host.as_str(), port))?;
+                let bind: &str = if target.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
+                let sock = match UdpSocket::bind(bind).and_then(|s| {
+                    s.connect(target)?;
                     Ok(s)
                 }) {
                     Ok(s) => s,
@@ -556,21 +755,14 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 };
-                vnote(cli.verbose, &format!("udp channel to {host}:{port}"));
-                run_udp(sock, cli.hex, cli.crlf, cli.wait);
+                vnote(cli.verbose, &format!("udp channel to {}:{}", target.ip(), port));
+                run_udp(sock, cli.hex, cli.crlf, cli.wait, cli.recv_only, cli.send_only);
             } else {
-                let addr = match (host.as_str(), port).to_socket_addrs().ok().and_then(|mut i| i.next()) {
-                    Some(a) => a,
-                    None => {
-                        eprintln!("rustycap: cannot resolve {host}:{port}");
-                        return ExitCode::from(2);
-                    }
-                };
                 // `-w` doubles as a connect timeout (ncat does the same), so a
                 // filtered port fails fast instead of hanging on the SYN.
                 let connect_res = match cli.wait {
-                    Some(w) => TcpStream::connect_timeout(&addr, Duration::from_secs(w.max(1))),
-                    None => TcpStream::connect(addr),
+                    Some(w) => TcpStream::connect_timeout(&target, Duration::from_secs(w.max(1))),
+                    None => TcpStream::connect(target),
                 };
                 let stream = match connect_res {
                     Ok(s) => s,
@@ -579,19 +771,41 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 };
-                vnote(cli.verbose, &format!("connected to {}:{}", addr.ip(), port));
+                vnote(cli.verbose, &format!("connected to {}:{}", target.ip(), port));
                 if cli.ssl {
                     vnote(cli.verbose, "starting TLS (cert verification disabled)");
-                    if let Err(e) = run_tls_connect(stream, &host, cli.hex, cli.crlf, cli.wait) {
+                    if let Err(e) = run_tls_connect(
+                        stream,
+                        &host,
+                        cli.hex,
+                        cli.crlf,
+                        cli.wait,
+                        cli.verbose,
+                        cli.recv_only,
+                        cli.send_only,
+                    ) {
                         eprintln!("rustycap: tls {host}:{port}: {e}");
                         return ExitCode::FAILURE;
                     }
                 } else {
-                    pipe_tcp(stream, cli.hex, cli.crlf, cli.wait);
+                    pipe_tcp(
+                        stream,
+                        cli.hex,
+                        cli.crlf,
+                        cli.wait,
+                        cli.recv_only,
+                        cli.send_only,
+                    );
                 }
             }
         }
         Endpoint::Listen { host, port } => {
+            // Default bind host is 0.0.0.0 (IPv4); `-6` flips the default to ::.
+            let host = if cli.ipv6 && host == "0.0.0.0" {
+                "::".to_string()
+            } else {
+                host
+            };
             if cli.udp {
                 let sock = match UdpSocket::bind((host.as_str(), port)) {
                     Ok(s) => s,
@@ -614,7 +828,14 @@ fn main() -> ExitCode {
                         };
                         let _ = stdout.flush();
                         if sock.connect(peer).is_ok() {
-                            run_udp(sock, cli.hex, cli.crlf, cli.wait);
+                            run_udp(
+                                sock,
+                                cli.hex,
+                                cli.crlf,
+                                cli.wait,
+                                cli.recv_only,
+                                cli.send_only,
+                            );
                         }
                     }
                     Err(e) => {
@@ -654,9 +875,16 @@ fn main() -> ExitCode {
                             vnote(cli.verbose, &format!("connection from {peer}"));
                             if let Some(cfg) = tls_cfg.clone() {
                                 vnote(cli.verbose, "starting TLS server (self-signed)");
-                                if let Err(e) =
-                                    run_tls_server(stream, cfg, cli.hex, cli.crlf, cli.wait)
-                                {
+                                if let Err(e) = run_tls_server(
+                                    stream,
+                                    cfg,
+                                    cli.hex,
+                                    cli.crlf,
+                                    cli.wait,
+                                    cli.verbose,
+                                    cli.recv_only,
+                                    cli.send_only,
+                                ) {
                                     eprintln!("rustycap: tls {peer}: {e}");
                                     // One bad TLS client must not end a -k listener.
                                     if !cli.keep_open {
@@ -664,7 +892,14 @@ fn main() -> ExitCode {
                                     }
                                 }
                             } else {
-                                pipe_tcp(stream, cli.hex, cli.crlf, cli.wait);
+                                pipe_tcp(
+                                    stream,
+                                    cli.hex,
+                                    cli.crlf,
+                                    cli.wait,
+                                    cli.recv_only,
+                                    cli.send_only,
+                                );
                             }
                         }
                         Err(e) => {
@@ -844,6 +1079,50 @@ mod tests {
         assert!(c.ssl);
         let d = Cli::try_parse_from(["rustycap", "host", "80"]).unwrap();
         assert!(!d.ssl);
+    }
+
+    #[test]
+    fn sha256_hex_known_vector() {
+        // NIST test vector for "abc".
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(sha256_hex(b"").len(), 64);
+    }
+
+    #[test]
+    fn resolve_addr_respects_family() {
+        use std::net::IpAddr;
+        // No preference -> first address returned (a literal resolves to itself).
+        let a = resolve_addr("127.0.0.1", 80, false, false).unwrap();
+        assert!(a.ip().is_ipv4());
+        // -4 on a v4 literal is fine; -6 on it has no match -> error.
+        assert!(resolve_addr("127.0.0.1", 80, true, false).is_ok());
+        assert!(resolve_addr("127.0.0.1", 80, false, true).is_err());
+        // -6 on a v6 literal is fine; -4 on it has no match -> error.
+        let v6 = resolve_addr("::1", 80, false, true).unwrap();
+        assert_eq!(v6.ip(), IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]));
+        assert!(resolve_addr("::1", 80, true, false).is_err());
+    }
+
+    #[test]
+    fn cli_parses_recv_send_only_and_family() {
+        let c = Cli::try_parse_from(["rustycap", "--recv-only", "-6", "host", "80"]).unwrap();
+        assert!(c.recv_only);
+        assert!(!c.send_only);
+        assert!(c.ipv6);
+        assert!(!c.ipv4);
+        let d = Cli::try_parse_from(["rustycap", "--send-only", "-4", "host", "80"]).unwrap();
+        assert!(d.send_only);
+        assert!(d.ipv4);
+    }
+
+    #[test]
+    fn cli_rejects_conflicting_pairs() {
+        // --recv-only + --send-only and -4 + -6 are mutually exclusive.
+        assert!(Cli::try_parse_from(["rustycap", "--recv-only", "--send-only", "h", "80"]).is_err());
+        assert!(Cli::try_parse_from(["rustycap", "-4", "-6", "h", "80"]).is_err());
     }
 
     #[test]

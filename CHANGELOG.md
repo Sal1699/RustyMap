@@ -4,6 +4,37 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.125.0] - 2026-12-04
+
+**rustycap — TLS/cert recon under `-v`, `--recv-only`/`--send-only`, and
+`-4`/`-6`.** Companion-tool recon polish (first of two; rustyping next):
+
+- **`--ssl -v` prints a TLS/certificate summary** to stderr: the negotiated
+  protocol version and cipher suite, and — on connect — the peer (server)
+  certificate's subject, issuer, self-signed flag, validity window, SANs, and
+  SHA-256 fingerprint. Turns `rustycap --ssl -v host 443` into a quick cert
+  inspector alongside the banner grab. Best-effort: anything that fails to
+  parse is skipped, never erroring the session. Reuses `x509-parser` + `sha2`
+  (already in the tree).
+- **`--recv-only` / `--send-only`** (ncat parity). `--recv-only` never reads
+  stdin — ideal for a `-k` logging listener, and it also removes the lingering
+  per-connection stdin thread that plain keep-open could accumulate.
+  `--send-only` relays stdin to the peer and ignores what comes back, quitting
+  on stdin EOF. Both apply to TCP, UDP, and TLS. The two are mutually exclusive.
+- **`-4` / `-6` address-family selection** (both connect and listen). When a
+  host resolves to both A and AAAA records, pick the chosen family (previously
+  whichever address resolved first); `-6` also flips the default listen bind
+  from `0.0.0.0` to `::`. The two are mutually exclusive. As a bonus this fixed
+  UDP-over-IPv6 connect (the socket is now bound to the target's family).
+
+Tests: +4 (SHA-256 known-answer vector; `resolve_addr` family filtering incl.
+no-match errors; recv/send-only + family flag parsing; conflicting-pair
+rejection). rustycap now 25 unit/integration tests; `clippy -D warnings` clean;
+all bins compile. Loopback smoke: `--ssl -v` prints version/cipher/cert of the
+self-signed server; `--recv-only` logs a client with no stdin pump;
+`--send-only` relays then quits on EOF; `-6` on a v4-only literal errors
+cleanly.
+
 ## [0.124.0] - 2026-12-04
 
 **rustycap `--ssl` — full-duplex TLS, now on connect AND listen.** Closes the
