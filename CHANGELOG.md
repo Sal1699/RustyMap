@@ -4,6 +4,38 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.124.0] - 2026-12-04
+
+**rustycap `--ssl` — full-duplex TLS, now on connect AND listen.** Closes the
+two TLS follow-ups that were deferred from v0.121.0:
+
+- **Full-duplex interactive TLS (connect).** `--ssl` to a server is no longer
+  request/response — it is now a concurrent bidirectional relay, like plain
+  `rustycap` but over TLS. stdin→peer runs in one thread, peer→stdout in
+  another, over a shared rustls `Connection` (low-level `read_tls`/`write_tls`
+  with the state machine behind a mutex; every blocking read happens off-lock,
+  so the two directions can't deadlock). Interactive protocols (manual
+  SMTP/IMAP over TLS, line-at-a-time sessions) now work; the old "pipe a
+  request, read the response" usage still works unchanged.
+- **`--ssl` in listen mode (TLS server).** `rustycap --ssl -l PORT` now serves
+  TLS using an **ephemeral self-signed certificate generated per run** (like
+  `ncat --ssl -l`) — zero-config, no cert files. Works with `-k` (one cert
+  reused across successive clients), `--hex`, `--crlf`, and `-w`. A verifying
+  client will reject the cert (expected); the rustycap `--ssl` client, which
+  doesn't verify, accepts it.
+
+`--ssl` with `--udp` is still rejected (no DTLS). New dependency: `rcgen`
+(self-signed cert generation), pinned to the `ring` backend already pulled in
+by rustls — no aws-lc/cmake, only `rcgen` + `yasna` added to the tree.
+`--exec`/`--sh-exec` remains deliberately NOT implemented (backdoor primitive).
+
+Tests: +2 (self-signed `ServerConfig` builds; an in-memory handshake proving
+the auto self-signed server and the no-verify client complete TLS and exchange
+application data both ways). rustycap now 21 unit/integration tests; `clippy -D
+warnings` clean; all bins compile. Loopback smoke: rustycap TLS server ↔
+rustycap TLS client exchange data both directions; `--ssl -k` serves two
+successive clients. guide.rs synced.
+
 ## [0.123.0] - 2026-12-04
 
 **rustyping — multi-port probing and continuous mode (`-c 0`).** The second

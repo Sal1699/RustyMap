@@ -1,6 +1,6 @@
 [package]
 name = "rustymap"
-version = "0.123.0"
+version = "0.124.0"
 edition = "2021"
 description = "A Rust port of nmap for network exploration and security auditing"
 license = "MIT"
@@ -65,6 +65,9 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 tokio-rustls = "0.26"
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "tls12"] }
+# Ephemeral self-signed certificate for `rustycap --ssl -l` (TLS listen).
+# Reuses the `ring` crypto backend already pulled in by rustls (no aws-lc / cmake).
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
 x509-parser = "0.16"
 ratatui = "0.28"
 crossterm = "0.28"

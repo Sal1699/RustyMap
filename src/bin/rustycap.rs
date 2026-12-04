@@ -4,24 +4,27 @@
 //! listen) and pipe it to stdin/stdout. Useful for banner-grabbing, quick
 //! listeners, and moving bytes during an engagement.
 //!
-//! MVP scope: TCP connect/listen, UDP connect/listen, verbose notices, a
-//! `--hex` dump of received data, and `--ssl` client TLS (connect-only,
-//! request/response). Deliberate follow-ups (noted, not faked): full-duplex
-//! interactive TLS and `--ssl` listen (needs a server cert), plus
-//! `--exec`/`--sh-exec` (command relay) — a backdoor primitive, so it ships
-//! only once asked for explicitly.
+//! Scope: TCP connect/listen, UDP connect/listen, verbose notices, a `--hex`
+//! dump of received data, and `--ssl` TLS — **full-duplex** on both connect
+//! (client) and listen (server). On listen, `--ssl` serves an ephemeral
+//! self-signed certificate generated per run (like `ncat --ssl -l`), so it is
+//! zero-config; certificate verification is disabled on the client side, like
+//! `ncat --ssl`, because this is a recon tool.
+//!
+//! The one deliberate non-feature: `--exec`/`--sh-exec` (command relay) is a
+//! backdoor primitive and is intentionally NOT implemented.
 
 use clap::Parser;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{
-    ClientConfig, ClientConnection, DigitallySignedStruct, Error as RustlsError, SignatureScheme,
-    StreamOwned,
+    ClientConfig, ClientConnection, Connection, DigitallySignedStruct, Error as RustlsError,
+    ServerConfig, ServerConnection, SignatureScheme,
 };
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -48,11 +51,11 @@ struct Cli {
     #[arg(long)]
     hex: bool,
 
-    /// Wrap the connection in TLS (rustls; certificate verification DISABLED,
-    /// like `ncat --ssl` — this is a recon tool). Connect-only and
-    /// request/response: pipe your request on stdin, then the response is
-    /// written to stdout (empty stdin just reads the server's TLS greeting,
-    /// e.g. an IMAPS/SMTPS banner).
+    /// Wrap the connection in TLS, full-duplex. On connect: client TLS with
+    /// certificate verification DISABLED (like `ncat --ssl` — this is a recon
+    /// tool). On listen (`-l`): TLS server using an ephemeral self-signed
+    /// certificate generated for this run (like `ncat --ssl -l`). Not valid
+    /// with --udp (no DTLS).
     #[arg(long)]
     ssl: bool,
 
@@ -327,59 +330,142 @@ fn server_name_for(host: &str) -> ServerName<'static> {
         .unwrap_or_else(|_| ServerName::try_from("localhost".to_string()).unwrap())
 }
 
-/// `--ssl` is connect-only and TCP-only for now.
-fn ssl_precheck(ssl: bool, udp: bool, listen: bool) -> Result<(), &'static str> {
+/// `--ssl` is TCP-only (connect or listen); UDP has no DTLS here.
+fn ssl_precheck(ssl: bool, udp: bool, _listen: bool) -> Result<(), &'static str> {
     if ssl && udp {
         return Err("--ssl cannot be combined with --udp (no DTLS)");
-    }
-    if ssl && listen {
-        return Err("--ssl is connect-only for now (TLS listen needs a server certificate)");
     }
     Ok(())
 }
 
-/// TLS client over an already-connected TCP stream, request/response style:
-/// send all of stdin (empty is fine), then relay the response to stdout.
-fn run_tls_connect(
+/// Build a server TLS config from an ephemeral self-signed certificate,
+/// generated fresh per run (like `ncat --ssl -l`). No cert files needed; a
+/// verifying client will of course reject it, which is expected for recon.
+fn tls_server_config() -> std::io::Result<Arc<ServerConfig>> {
+    let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string()])
+        .map_err(|e| std::io::Error::other(format!("self-signed cert: {e}")))?;
+    let cert_chain = vec![ck.cert.der().clone()];
+    let key = PrivateKeyDer::Pkcs8(ck.key_pair.serialize_der().into());
+    let provider = rustls::crypto::ring::default_provider();
+    let cfg = ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| std::io::Error::other(format!("rustls versions: {e}")))?
+        .with_no_client_auth()
+        .with_single_cert(cert_chain, key)
+        .map_err(|e| std::io::Error::other(format!("rustls server cert: {e}")))?;
+    Ok(Arc::new(cfg))
+}
+
+/// Process all bytes already fed into `conn` and write any decrypted plaintext
+/// to `out` (hex-dumped when asked). Shared by the handshake drain and the
+/// read loop.
+fn emit_decrypted(
+    conn: &mut Connection,
+    out: &mut impl Write,
+    hexmode: bool,
+) -> std::io::Result<()> {
+    let io = conn
+        .process_new_packets()
+        .map_err(|e| std::io::Error::other(format!("tls: {e}")))?;
+    let want = io.plaintext_bytes_to_read();
+    if want > 0 {
+        let mut plain = vec![0u8; want];
+        conn.reader().read_exact(&mut plain)?;
+        if hexmode {
+            out.write_all(hexdump(&plain).as_bytes())?;
+        } else {
+            out.write_all(&plain)?;
+        }
+        out.flush()?;
+    }
+    Ok(())
+}
+
+/// Full-duplex relay over a rustls `Connection` (client or server): completes
+/// the handshake, then runs stdin->peer in a detached thread and peer->stdout
+/// in this thread, concurrently. The TLS state machine is shared behind a
+/// mutex, but every blocking socket/stdin read happens WITHOUT the lock held,
+/// so the two directions never deadlock.
+fn run_tls_duplex(
+    mut conn: Connection,
     stream: TcpStream,
-    host: &str,
     hexmode: bool,
     crlf: bool,
     wait: Option<u64>,
 ) -> std::io::Result<()> {
+    // 1. Handshake (blocking). `-w`, if given, also bounds a stalled handshake.
+    let mut hs = stream.try_clone()?;
     if let Some(w) = wait {
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(w.max(1))));
+        let _ = hs.set_read_timeout(Some(Duration::from_secs(w.max(1))));
     }
-    let conn = ClientConnection::new(tls_client_config(), server_name_for(host))
-        .map_err(std::io::Error::other)?;
-    let mut tls = StreamOwned::new(conn, stream);
-
-    let mut req = Vec::new();
-    std::io::stdin().read_to_end(&mut req)?;
-    if crlf {
-        req = crlf_translate(&req);
+    while conn.is_handshaking() {
+        conn.complete_io(&mut hs)?;
     }
-    if !req.is_empty() {
-        tls.write_all(&req)?;
-        tls.flush()?;
+    while conn.wants_write() {
+        conn.write_tls(&mut hs)?;
     }
 
-    let mut stdout = std::io::stdout();
-    let mut buf = [0u8; 8192];
-    loop {
-        match tls.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                let _ = if hexmode {
-                    stdout.write_all(hexdump(&buf[..n]).as_bytes())
-                } else {
-                    stdout.write_all(&buf[..n])
-                };
-                let _ = stdout.flush();
+    // 2. Emit any application data the peer already sent during the handshake.
+    let mut out = std::io::stdout();
+    emit_decrypted(&mut conn, &mut out, hexmode)?;
+
+    // 3. Full-duplex. stdin->peer thread; peer->stdout in this thread.
+    let conn = Arc::new(Mutex::new(conn));
+    {
+        let conn_w = Arc::clone(&conn);
+        let mut sock_w = stream.try_clone()?;
+        thread::spawn(move || {
+            let mut stdin = std::io::stdin();
+            let mut buf = [0u8; 16384];
+            loop {
+                match stdin.read(&mut buf) {
+                    Ok(0) => {
+                        if let Ok(mut c) = conn_w.lock() {
+                            c.send_close_notify();
+                            let _ = c.write_tls(&mut sock_w);
+                        }
+                        let _ = sock_w.shutdown(Shutdown::Write);
+                        break;
+                    }
+                    Ok(n) => {
+                        let data = if crlf {
+                            crlf_translate(&buf[..n])
+                        } else {
+                            buf[..n].to_vec()
+                        };
+                        let Ok(mut c) = conn_w.lock() else { break };
+                        if c.writer().write_all(&data).is_err() {
+                            break;
+                        }
+                        let mut failed = false;
+                        while c.wants_write() {
+                            if c.write_tls(&mut sock_w).is_err() {
+                                failed = true;
+                                break;
+                            }
+                        }
+                        if failed {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
             }
-            // A peer that closes without a TLS close_notify surfaces as
-            // UnexpectedEof; an idle timeout (-w) as WouldBlock/TimedOut. All
-            // are a normal end of stream here, not an error.
+        });
+    }
+
+    let mut sock_r = stream.try_clone()?;
+    if let Some(w) = wait {
+        let _ = sock_r.set_read_timeout(Some(Duration::from_secs(w.max(1))));
+    }
+    let mut sock_flush = stream.try_clone()?;
+    let mut raw = [0u8; 16384];
+    loop {
+        let n = match sock_r.read(&mut raw) {
+            Ok(0) => break,
+            Ok(n) => n,
+            // peer FIN without close_notify, or an idle `-w` timeout: a normal
+            // end of stream, not an error.
             Err(ref e)
                 if matches!(
                     e.kind(),
@@ -391,9 +477,48 @@ fn run_tls_connect(
                 break
             }
             Err(e) => return Err(e),
+        };
+        let mut c = conn
+            .lock()
+            .map_err(|_| std::io::Error::other("tls mutex poisoned"))?;
+        let mut cur = Cursor::new(&raw[..n]);
+        while (cur.position() as usize) < n {
+            if c.read_tls(&mut cur)? == 0 {
+                break;
+            }
+            emit_decrypted(&mut c, &mut out, hexmode)?;
+        }
+        // Processing may owe the peer bytes (key update, close_notify ack).
+        while c.wants_write() {
+            c.write_tls(&mut sock_flush)?;
         }
     }
     Ok(())
+}
+
+/// TLS client over an already-connected TCP stream (full-duplex).
+fn run_tls_connect(
+    stream: TcpStream,
+    host: &str,
+    hexmode: bool,
+    crlf: bool,
+    wait: Option<u64>,
+) -> std::io::Result<()> {
+    let conn = ClientConnection::new(tls_client_config(), server_name_for(host))
+        .map_err(std::io::Error::other)?;
+    run_tls_duplex(Connection::from(conn), stream, hexmode, crlf, wait)
+}
+
+/// TLS server over an accepted TCP stream (full-duplex), using a shared config.
+fn run_tls_server(
+    stream: TcpStream,
+    cfg: Arc<ServerConfig>,
+    hexmode: bool,
+    crlf: bool,
+    wait: Option<u64>,
+) -> std::io::Result<()> {
+    let conn = ServerConnection::new(cfg).map_err(std::io::Error::other)?;
+    run_tls_duplex(Connection::from(conn), stream, hexmode, crlf, wait)
 }
 
 fn vnote(verbose: bool, msg: &str) {
@@ -506,6 +631,19 @@ fn main() -> ExitCode {
                     }
                 };
                 vnote(cli.verbose, &format!("listening on {host}:{port}"));
+                // With `--ssl`, build one server config (one fresh self-signed
+                // cert) up front and reuse it for every accepted connection.
+                let tls_cfg = if cli.ssl {
+                    match tls_server_config() {
+                        Ok(c) => Some(c),
+                        Err(e) => {
+                            eprintln!("rustycap: tls setup: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    None
+                };
                 // `-k` keeps accepting after the first peer hangs up (handy for
                 // logging successive inbound connections to stdout). Each peer is
                 // served to completion before the next is accepted; stdin is
@@ -514,7 +652,20 @@ fn main() -> ExitCode {
                     match listener.accept() {
                         Ok((stream, peer)) => {
                             vnote(cli.verbose, &format!("connection from {peer}"));
-                            pipe_tcp(stream, cli.hex, cli.crlf, cli.wait);
+                            if let Some(cfg) = tls_cfg.clone() {
+                                vnote(cli.verbose, "starting TLS server (self-signed)");
+                                if let Err(e) =
+                                    run_tls_server(stream, cfg, cli.hex, cli.crlf, cli.wait)
+                                {
+                                    eprintln!("rustycap: tls {peer}: {e}");
+                                    // One bad TLS client must not end a -k listener.
+                                    if !cli.keep_open {
+                                        return ExitCode::FAILURE;
+                                    }
+                                }
+                            } else {
+                                pipe_tcp(stream, cli.hex, cli.crlf, cli.wait);
+                            }
                         }
                         Err(e) => {
                             eprintln!("rustycap: accept: {e}");
@@ -620,11 +771,71 @@ mod tests {
     }
 
     #[test]
-    fn ssl_precheck_connect_tcp_only() {
+    fn ssl_precheck_rejects_only_udp() {
         assert!(ssl_precheck(true, false, false).is_ok()); // --ssl connect TCP
+        assert!(ssl_precheck(true, false, true).is_ok()); // --ssl listen TCP (now ok)
         assert!(ssl_precheck(true, true, false).is_err()); // --ssl + --udp
-        assert!(ssl_precheck(true, false, true).is_err()); // --ssl + --listen
+        assert!(ssl_precheck(true, true, true).is_err()); // --ssl + --udp (listen irrelevant)
         assert!(ssl_precheck(false, true, true).is_ok()); // no --ssl → unaffected
+    }
+
+    #[test]
+    fn tls_server_config_builds_from_self_signed() {
+        // Cert generation + ServerConfig assembly must succeed (rcgen + rustls).
+        assert!(tls_server_config().is_ok());
+    }
+
+    #[test]
+    fn self_signed_server_and_noverify_client_handshake_and_exchange() {
+        // End-to-end of the TLS stack this release relies on, in memory (no
+        // sockets): the auto self-signed server config and the accept-any
+        // client config must complete a handshake and move application data
+        // both ways.
+        let scfg = tls_server_config().unwrap();
+        let mut server = ServerConnection::new(scfg).unwrap();
+        let mut client =
+            ClientConnection::new(tls_client_config(), server_name_for("localhost")).unwrap();
+
+        // Pump the handshake over in-memory buffers.
+        for _ in 0..16 {
+            let mut c2s = Vec::new();
+            client.write_tls(&mut c2s).unwrap();
+            if !c2s.is_empty() {
+                server.read_tls(&mut c2s.as_slice()).unwrap();
+                server.process_new_packets().unwrap();
+            }
+            let mut s2c = Vec::new();
+            server.write_tls(&mut s2c).unwrap();
+            if !s2c.is_empty() {
+                client.read_tls(&mut s2c.as_slice()).unwrap();
+                client.process_new_packets().unwrap();
+            }
+            if !client.is_handshaking() && !server.is_handshaking() {
+                break;
+            }
+        }
+        assert!(!client.is_handshaking(), "client handshake stuck");
+        assert!(!server.is_handshaking(), "server handshake stuck");
+
+        // client -> server
+        client.writer().write_all(b"ping").unwrap();
+        let mut c2s = Vec::new();
+        client.write_tls(&mut c2s).unwrap();
+        server.read_tls(&mut c2s.as_slice()).unwrap();
+        server.process_new_packets().unwrap();
+        let mut got = [0u8; 4];
+        server.reader().read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"ping");
+
+        // server -> client
+        server.writer().write_all(b"pong").unwrap();
+        let mut s2c = Vec::new();
+        server.write_tls(&mut s2c).unwrap();
+        client.read_tls(&mut s2c.as_slice()).unwrap();
+        client.process_new_packets().unwrap();
+        let mut got2 = [0u8; 4];
+        client.reader().read_exact(&mut got2).unwrap();
+        assert_eq!(&got2, b"pong");
     }
 
     #[test]

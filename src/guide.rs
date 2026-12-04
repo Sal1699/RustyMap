@@ -614,7 +614,8 @@ pub fn print_guide() {
     line("                      -p 80,443,8000-8010 multi-porta/range, -c N (0=continuo");
     line("                      fino a Ctrl-C), --delay/--timeout MS; stats loss+rtt");
     line("rustycap HOST PORT    Relay dati TCP/UDP connect; `-l [PORTA]` = listen;");
-    line("                      -u UDP, -v verbose, --hex dump, --ssl (TLS client);");
+    line("                      -u UDP, -v verbose, --hex dump; --ssl TLS full-duplex");
+    line("                      (connect=client no-verify / listen=server self-signed);");
     line("                      -w SEC idle/connect-timeout, -k keep-open (listen),");
     line("                      --crlf (LF->CRLF per SMTP/HTTP manuali) (ncat-style)");
 
