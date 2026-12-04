@@ -612,7 +612,8 @@ pub fn print_guide() {
     section("TOOL COMPAGNI (binari separati, build insieme a rustymap)");
     line("rustyping HOST        Probe/latenza TCP-connect o --udp (nping-style)");
     line("                      -p 80,443,8000-8010 multi-porta/range, -c N (0=continuo");
-    line("                      fino a Ctrl-C), --delay/--timeout MS; stats loss+rtt");
+    line("                      fino a Ctrl-C), --delay/--timeout MS, -4/-6 famiglia;");
+    line("                      stats loss + rtt min/avg/max/mdev");
     line("rustycap HOST PORT    Relay dati TCP/UDP connect; `-l [PORTA]` = listen;");
     line("                      -u UDP, -v verbose (con --ssl: versione/cipher/cert peer),");
     line("                      --hex dump; --ssl TLS full-duplex (connect=client no-verify");

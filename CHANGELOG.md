@@ -4,6 +4,25 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.126.0] - 2026-12-04
+
+**rustyping — RTT std-dev (mdev) and `-4`/`-6` address-family selection.**
+Companion-tool recon polish (second of two; rustycap was v0.125.0):
+
+- **RTT standard deviation in the summary.** The statistics line now reads
+  `rtt min/avg/max/mdev = …` — the added `mdev` is the population standard
+  deviation of the recorded round-trip times, matching `ping`'s summary and
+  making jitter visible at a glance. Computed only from probes that answered.
+- **`-4` / `-6` address-family selection.** When the host resolves to both A
+  and AAAA records, pick the chosen family instead of whichever address the
+  resolver returned first; mutually exclusive. The single DNS lookup done for a
+  multi-port run is filtered accordingly.
+
+Tests: +4 (mdev empty → None, single sample → 0, a known population-stddev
+value; family-flag parsing + `-4`/`-6` conflict). rustyping now 19 unit tests;
+`clippy -D warnings` clean; all bins compile. Smoke: the summary shows the
+`mdev` field for answered probes; `-6` on an IPv4-only literal errors cleanly.
+
 ## [0.125.0] - 2026-12-04
 
 **rustycap — TLS/cert recon under `-v`, `--recv-only`/`--send-only`, and

@@ -55,6 +55,14 @@ struct Cli {
     /// UDP payload to send (string; empty = zero-length datagram)
     #[arg(long, default_value = "")]
     data: String,
+
+    /// Force IPv4 when the host resolves to both A and AAAA records.
+    #[arg(short = '4', long = "ipv4", conflicts_with = "ipv6")]
+    ipv4: bool,
+
+    /// Force IPv6 when the host resolves to both A and AAAA records.
+    #[arg(short = '6', long = "ipv6")]
+    ipv6: bool,
 }
 
 /// Outcome of a single probe.
@@ -147,6 +155,24 @@ fn rtt_stats(rtts: &[Duration]) -> Option<(Duration, Duration, Duration)> {
     Some((min, avg, max))
 }
 
+/// Population standard deviation of the RTTs (ping's "mdev"). `None` if empty.
+fn rtt_mdev(rtts: &[Duration]) -> Option<Duration> {
+    if rtts.is_empty() {
+        return None;
+    }
+    let n = rtts.len() as f64;
+    let mean = rtts.iter().map(|d| d.as_secs_f64()).sum::<f64>() / n;
+    let var = rtts
+        .iter()
+        .map(|d| {
+            let diff = d.as_secs_f64() - mean;
+            diff * diff
+        })
+        .sum::<f64>()
+        / n;
+    Some(Duration::from_secs_f64(var.sqrt()))
+}
+
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
@@ -220,15 +246,22 @@ fn main() -> ExitCode {
     };
 
     // Resolve the host once (using the first port) and reuse the IP for every
-    // port, so a multi-port run does a single DNS lookup.
+    // port, so a multi-port run does a single DNS lookup. `-4`/`-6` pick the
+    // address family when the host has both A and AAAA records.
     let ip = match (cli.host.as_str(), ports[0]).to_socket_addrs() {
-        Ok(mut it) => match it.next() {
-            Some(a) => a.ip(),
-            None => {
-                eprintln!("rustyping: could not resolve {}", cli.host);
-                return ExitCode::from(2);
+        Ok(it) => {
+            let pick = it.into_iter().find(|a| {
+                (cli.ipv4 && a.is_ipv4()) || (cli.ipv6 && a.is_ipv6()) || (!cli.ipv4 && !cli.ipv6)
+            });
+            match pick {
+                Some(a) => a.ip(),
+                None => {
+                    let fam = if cli.ipv4 { "IPv4" } else { "IPv6" };
+                    eprintln!("rustyping: no {fam} address for {}", cli.host);
+                    return ExitCode::from(2);
+                }
             }
-        },
+        }
         Err(e) => {
             eprintln!("rustyping: {}: {}", cli.host, e);
             return ExitCode::from(2);
@@ -309,9 +342,13 @@ fn main() -> ExitCode {
     println!("\n--- {} rustyping statistics ---", cli.host);
     print!("{} probes sent, {} received, {:.0}% loss", sent, received, loss);
     if let Some((mn, av, mx)) = rtt_stats(&rtts) {
+        let mdev = rtt_mdev(&rtts).unwrap_or_default();
         println!(
-            " | rtt min/avg/max = {:.2}/{:.2}/{:.2} ms",
-            ms(mn), ms(av), ms(mx)
+            " | rtt min/avg/max/mdev = {:.2}/{:.2}/{:.2}/{:.2} ms",
+            ms(mn),
+            ms(av),
+            ms(mx),
+            ms(mdev)
         );
     } else {
         println!();
@@ -348,6 +385,31 @@ mod tests {
     }
 
     #[test]
+    fn mdev_empty_is_none() {
+        assert!(rtt_mdev(&[]).is_none());
+    }
+
+    #[test]
+    fn mdev_single_sample_is_zero() {
+        assert_eq!(rtt_mdev(&[Duration::from_millis(7)]).unwrap(), Duration::ZERO);
+    }
+
+    #[test]
+    fn mdev_matches_population_stddev() {
+        // [10,20,30] ms: mean 20, variance 200/3, stddev ~8.1650 ms.
+        let v = [
+            Duration::from_millis(10),
+            Duration::from_millis(20),
+            Duration::from_millis(30),
+        ];
+        let mdev_ms = ms(rtt_mdev(&v).unwrap());
+        assert!(
+            (mdev_ms - 8.1650).abs() < 0.01,
+            "mdev was {mdev_ms} ms, expected ~8.165"
+        );
+    }
+
+    #[test]
     fn outcome_accounting() {
         assert!(Outcome::Up(Duration::from_millis(1)).received());
         assert!(Outcome::Refused(Duration::from_millis(1)).received());
@@ -369,6 +431,17 @@ mod tests {
         assert!(c.udp);
         assert_eq!(c.port, "53");
         assert_eq!(c.count, 3);
+    }
+
+    #[test]
+    fn cli_family_flags_parse_and_conflict() {
+        let c = Cli::try_parse_from(["rustyping", "-6", "h"]).unwrap();
+        assert!(c.ipv6);
+        assert!(!c.ipv4);
+        let d = Cli::try_parse_from(["rustyping", "-4", "h"]).unwrap();
+        assert!(d.ipv4);
+        // -4 and -6 are mutually exclusive.
+        assert!(Cli::try_parse_from(["rustyping", "-4", "-6", "h"]).is_err());
     }
 
     #[test]
