@@ -68,6 +68,10 @@ impl V6Kind {
 }
 
 #[derive(Debug, Clone)]
+// `scope`/`embedded_mac`/`embedded_v4` are structured fields surfaced to the
+// user through the human-readable `notes` summary rather than read directly,
+// and are asserted on in tests — kept as part of the struct's API.
+#[allow(dead_code)]
 pub struct V6Intel {
     pub kind: V6Kind,
     pub scope: &'static str,

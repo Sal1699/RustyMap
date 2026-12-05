@@ -277,6 +277,7 @@ impl CompiledRe {
         }
     }
 
+    #[allow(dead_code)] // retained matcher helper (used by softmatch paths / tests)
     pub fn is_match(&self, data: &str) -> bool {
         match self {
             CompiledRe::Fast(r) => r.is_match(data),
@@ -326,6 +327,7 @@ static SERVICE_PROBES: OnceCell<Vec<ServiceMatch>> = OnceCell::new();
 /// nmap's probes, not just match against our built-in probes' banners.
 #[derive(Debug, Clone)]
 pub struct ServiceProbeDef {
+    #[allow(dead_code)] // probe name parsed from the DB; kept for provenance/debug
     pub name: String,
     pub proto: String,
     pub payload: Vec<u8>,

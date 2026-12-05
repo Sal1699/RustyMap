@@ -13,6 +13,11 @@
 //! Linux only (nft, falling back to iptables) and only when it actually
 //! succeeds (needs root). Everywhere else it is an inert no-op — the guard
 //! object still exists so callers don't branch on the platform.
+//!
+//! The rule-building helpers and guard fields are exercised only on the Linux
+//! path, so on the Windows dev build they read as dead code — silence that
+//! here rather than per item (the whole module is platform-conditional).
+#![allow(dead_code)]
 
 use std::net::IpAddr;
 #[cfg(target_os = "linux")]

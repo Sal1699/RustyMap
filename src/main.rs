@@ -1,3 +1,9 @@
+// Clippy 1.99 tightened `doc_lazy_continuation`, which now flags unindented
+// continuation lines in list-style `///` comments throughout the codebase.
+// These are internal developer docs where the rendering nuance is immaterial,
+// so silence the lint crate-wide rather than reflow ~50 comment blocks.
+#![allow(clippy::doc_lazy_continuation)]
+
 mod arp_ping;
 mod audit;
 mod binary_probe;

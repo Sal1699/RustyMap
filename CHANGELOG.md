@@ -4,6 +4,30 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.127.1] - 2026-12-05
+
+**Build hygiene — dead-code warnings silenced.** `cargo build` is now
+warning-free. The 13 `dead_code` warnings on the Windows dev build were all
+either platform-conditional or intentionally-retained, so each was annotated
+with a targeted `#[allow(dead_code)]` (not removed — removal would have broken
+the Linux/Kali release build):
+
+- **`kernel_guard`** (the Linux-only iptables/nft RST suppressor) — live on
+  Kali, dead on the Windows build; silenced module-level.
+- Structured fields read via their human-readable `notes`/debug paths or in
+  tests (`V6Intel.scope/embedded_mac/embedded_v4`, `V6Fingerprint.options`,
+  `ServiceProbeDef.name`), the `PairSource::len` helper, the `CompiledRe::
+  is_match` matcher, and the `Tier::Beta` registry variant — annotated in place.
+
+Also silenced clippy's newly-tightened `doc_lazy_continuation` (internal doc
+comments) crate-wide and took one idiomatic rewrite (`% 2 != 0` →
+`is_multiple_of`). No functional change; 756 tests green.
+
+Deferred: `clippy -D warnings` on the main binary still surfaces ~23 further
+clippy-1.99 style lints (`manual_clamp`, `field_reassign_with_default`,
+`needless_range_loop`, `unnecessary_sort_by`, …) — a separate, larger
+modernization, left for a dedicated pass.
+
 ## [0.127.0] - 2026-12-05
 
 **PostgreSQL brute — SCRAM-SHA-256 support.** The `postgres` brute adapter

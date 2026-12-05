@@ -86,6 +86,7 @@ pub enum PairSource {
 }
 
 impl PairSource {
+    #[allow(dead_code, clippy::len_without_is_empty)] // convenience helper for callers/tests
     pub fn len(&self) -> usize {
         match self {
             PairSource::Fixed(v) => v.len(),

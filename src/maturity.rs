@@ -22,6 +22,10 @@ use colored::Colorize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
     Production,
+    // No feature currently sits at Beta (all have been promoted to Production
+    // or held at Alpha), but the tier is part of the registry's vocabulary and
+    // is reinstated whenever a new feature lands unvalidated.
+    #[allow(dead_code)]
     Beta,
     Alpha,
 }

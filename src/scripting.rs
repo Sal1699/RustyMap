@@ -1339,7 +1339,7 @@ fn build_engine() -> Engine {
 /// non-hex char or odd length. Shared by `tcp_send_hex` / `udp_send_hex`.
 fn hex_to_bytes(s: &str) -> Option<Vec<u8>> {
     let bytes = s.as_bytes();
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);

@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone)]
 pub struct V6Fingerprint {
     pub window: u16,
+    #[allow(dead_code)] // raw option string retained for debug; classifier reads ws/ts/sack
     pub options: String,
     pub ws: Option<u8>,
     pub ts: bool,
