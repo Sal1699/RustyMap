@@ -4,6 +4,30 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.127.0] - 2026-12-05
+
+**PostgreSQL brute — SCRAM-SHA-256 support.** The `postgres` brute adapter
+handled only cleartext and MD5 auth; on `AuthenticationSASL` (`R 10`) it gave
+up and returned "wrong password". But **SCRAM-SHA-256 is the default since
+PostgreSQL 10 (2017)** and the only mechanism on a modern
+`password_encryption = scram-sha-256` server — so `--brute-protocol postgres`
+silently produced false negatives against any current PostgreSQL (it passed lab
+only because Metasploitable ships PG 8.3 / MD5).
+
+Now implements the full SCRAM-SHA-256 client exchange per RFC 5802 / RFC 7677:
+client-first → server-first → client-final with a correct ClientProof
+(`Hi`/PBKDF2-HMAC-SHA256 → ClientKey → StoredKey → ClientSignature → XOR). The
+server nonce is checked to extend ours, and a hostile iteration count is capped
+(PG uses 4096) so a malicious server can't stall us in PBKDF2. No new
+dependencies — reuses `hmac` + `sha2` + `base64` + `rand`, already in the tree.
+SCRAM-SHA-256-PLUS (channel binding) is intentionally not offered.
+
+Tests: +5 (RFC 7677 known-answer ClientProof vector; `Hi` determinism +
+salt-sensitivity; server-first parsing incl. bad-input/iteration-cap/bad-salt
+rejection; fresh comma-free nonce). brute_postgres now 10 unit tests; the
+RFC-vector test validates the whole crypto chain. cleartext/MD5 paths
+unchanged.
+
 ## [0.126.0] - 2026-12-04
 
 **rustyping — RTT std-dev (mdev) and `-4`/`-6` address-family selection.**
