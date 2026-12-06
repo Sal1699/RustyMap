@@ -4,6 +4,31 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.129.0] - 2026-12-06
+
+**rustycap — `-z` zero-I/O and `-s`/`-g` source address/port.** Companion-tool
+ergonomics (ncat parity), no new dependency (reuses `socket2`, already a crate
+dep):
+
+- **`-z` / `--zero-io`** — connect only to test reachability, relay nothing, and
+  exit 0 if the port is open else non-zero (classic `nc -z`). With `--ssl` it
+  also completes the TLS handshake, so it doubles as a TLS liveness probe (and
+  prints the `-v` cert summary). TCP connect-only: rejected with `--udp` (use
+  rustyping for UDP reachability) and with `-l`.
+- **`-s` / `--source <IP>`** and **`-g` / `--source-port <PORT>`** — bind the
+  outbound connection to a chosen source address/port (useful for egress/
+  firewall-rule testing). Applies to both TCP (via `socket2`) and UDP connect.
+
+Deferred (dep-adding niceties, offered): `--ssl-cert`/`--ssl-key` for a
+user-supplied listen certificate (the ephemeral self-signed cert already covers
+recon; needs a PEM parser).
+
+Tests: +3 (`-z`/`-s`/`-g` parse; `source_bind_addr` defaults + explicit +
+bad-IP; a `connect_tcp` loopback test exercising the socket2 source-bind path).
+rustycap now 28 unit/integration tests; `clippy -D warnings` clean. Loopback
+smoke: `-z` exits 0 on an open port and non-zero on a closed one; `-g` connects
+through a source-bound socket.
+
 ## [0.128.0] - 2026-12-06
 
 **MySQL brute — `caching_sha2_password` support (MySQL 8 default).** The mysql

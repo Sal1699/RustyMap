@@ -23,7 +23,10 @@ use rustls::{
 };
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{
+    IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs,
+    UdpSocket,
+};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -90,6 +93,19 @@ struct Cli {
     /// Force IPv6 when the host resolves to both A and AAAA records.
     #[arg(short = '6', long = "ipv6")]
     ipv6: bool,
+
+    /// Zero-I/O: only test whether the port is reachable (completing a TLS
+    /// handshake too, with --ssl), relay nothing, and exit 0 if open else 1.
+    #[arg(short = 'z', long = "zero-io")]
+    zero_io: bool,
+
+    /// Bind the outbound connection to this source address (connect mode).
+    #[arg(short = 's', long = "source", value_name = "IP")]
+    source: Option<String>,
+
+    /// Bind the outbound connection to this source port (connect mode).
+    #[arg(short = 'g', long = "source-port", value_name = "PORT")]
+    source_port: Option<u16>,
 
     /// Port (alternative to the positional port; handy for `-l -p PORT`)
     #[arg(short = 'p', long = "port")]
@@ -162,6 +178,56 @@ fn resolve_addr(
         let fam = if want4 { "IPv4" } else { "IPv6" };
         std::io::Error::other(format!("no {fam} address for {host}:{port}"))
     })
+}
+
+/// Build the local bind address for `-s`/`-g`. An unset source IP becomes the
+/// wildcard of the target's family; an unset source port becomes 0 (ephemeral).
+fn source_bind_addr(
+    source: Option<&str>,
+    source_port: Option<u16>,
+    v6: bool,
+) -> Result<SocketAddr, String> {
+    let ip: IpAddr = match source {
+        Some(s) => s
+            .parse()
+            .map_err(|_| format!("invalid source address '{s}'"))?,
+        None if v6 => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+        None => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+    };
+    Ok(SocketAddr::new(ip, source_port.unwrap_or(0)))
+}
+
+/// Connect a TCP stream to `target`, optionally bound to a specific source
+/// address/port (`-s`/`-g`). With no source binding this is a plain std
+/// connect (preserving the `-w` connect timeout); with a source it goes through
+/// socket2 to bind before connecting.
+fn connect_tcp(
+    target: SocketAddr,
+    source: Option<&str>,
+    source_port: Option<u16>,
+    wait: Option<u64>,
+) -> std::io::Result<TcpStream> {
+    if source.is_none() && source_port.is_none() {
+        return match wait {
+            Some(w) => TcpStream::connect_timeout(&target, Duration::from_secs(w.max(1))),
+            None => TcpStream::connect(target),
+        };
+    }
+    use socket2::{Domain, Protocol, Socket, Type};
+    let domain = if target.is_ipv6() {
+        Domain::IPV6
+    } else {
+        Domain::IPV4
+    };
+    let sock = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+    let src = source_bind_addr(source, source_port, target.is_ipv6()).map_err(std::io::Error::other)?;
+    sock.set_reuse_address(true)?;
+    sock.bind(&src.into())?;
+    match wait {
+        Some(w) => sock.connect_timeout(&target.into(), Duration::from_secs(w.max(1)))?,
+        None => sock.connect(&target.into())?,
+    }
+    Ok(sock.into())
 }
 
 /// Classic 16-byte hex+ASCII dump, one line per 16 bytes.
@@ -687,6 +753,30 @@ fn run_tls_connect(
     )
 }
 
+/// For `-z --ssl`: complete a TLS handshake and return — a liveness probe of
+/// the TLS service, relaying no application data. Prints the `-v` recon summary.
+fn tls_handshake_check(
+    stream: TcpStream,
+    host: &str,
+    wait: Option<u64>,
+    verbose: bool,
+) -> std::io::Result<()> {
+    let conn = ClientConnection::new(tls_client_config(), server_name_for(host))
+        .map_err(std::io::Error::other)?;
+    let mut conn = Connection::from(conn);
+    let mut hs = stream.try_clone()?;
+    if let Some(w) = wait {
+        let _ = hs.set_read_timeout(Some(Duration::from_secs(w.max(1))));
+    }
+    while conn.is_handshaking() {
+        conn.complete_io(&mut hs)?;
+    }
+    if verbose {
+        tls_recon_summary(&conn);
+    }
+    Ok(())
+}
+
 /// TLS server over an accepted TCP stream (full-duplex), using a shared config.
 #[allow(clippy::too_many_arguments)]
 fn run_tls_server(
@@ -725,6 +815,14 @@ fn main() -> ExitCode {
         eprintln!("rustycap: {e}");
         return ExitCode::from(2);
     }
+    if cli.zero_io && cli.udp {
+        eprintln!("rustycap: -z (zero-I/O) is TCP connect-only; use rustyping for UDP reachability");
+        return ExitCode::from(2);
+    }
+    if cli.zero_io && cli.listen {
+        eprintln!("rustycap: -z (zero-I/O) is connect-only, not valid with -l");
+        return ExitCode::from(2);
+    }
 
     let endpoint = match resolve(cli.listen, cli.port_opt, cli.a.clone(), cli.b) {
         Ok(e) => e,
@@ -744,7 +842,17 @@ fn main() -> ExitCode {
                 }
             };
             if cli.udp {
-                let bind: &str = if target.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
+                let bind = match source_bind_addr(
+                    cli.source.as_deref(),
+                    cli.source_port,
+                    target.is_ipv6(),
+                ) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        eprintln!("rustycap: {e}");
+                        return ExitCode::from(2);
+                    }
+                };
                 let sock = match UdpSocket::bind(bind).and_then(|s| {
                     s.connect(target)?;
                     Ok(s)
@@ -760,19 +868,26 @@ fn main() -> ExitCode {
             } else {
                 // `-w` doubles as a connect timeout (ncat does the same), so a
                 // filtered port fails fast instead of hanging on the SYN.
-                let connect_res = match cli.wait {
-                    Some(w) => TcpStream::connect_timeout(&target, Duration::from_secs(w.max(1))),
-                    None => TcpStream::connect(target),
-                };
-                let stream = match connect_res {
-                    Ok(s) => s,
-                    Err(e) => {
-                        eprintln!("rustycap: connect {host}:{port}: {e}");
-                        return ExitCode::FAILURE;
-                    }
-                };
+                let stream =
+                    match connect_tcp(target, cli.source.as_deref(), cli.source_port, cli.wait) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("rustycap: connect {host}:{port}: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
                 vnote(cli.verbose, &format!("connected to {}:{}", target.ip(), port));
-                if cli.ssl {
+                if cli.zero_io {
+                    // Reachability probe only: no data relay. With --ssl, also
+                    // complete the TLS handshake so it reflects TLS liveness.
+                    if cli.ssl {
+                        if let Err(e) = tls_handshake_check(stream, &host, cli.wait, cli.verbose) {
+                            eprintln!("rustycap: tls {host}:{port}: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                    vnote(cli.verbose, &format!("{}:{} open", target.ip(), port));
+                } else if cli.ssl {
                     vnote(cli.verbose, "starting TLS (cert verification disabled)");
                     if let Err(e) = run_tls_connect(
                         stream,
@@ -1123,6 +1238,48 @@ mod tests {
         // --recv-only + --send-only and -4 + -6 are mutually exclusive.
         assert!(Cli::try_parse_from(["rustycap", "--recv-only", "--send-only", "h", "80"]).is_err());
         assert!(Cli::try_parse_from(["rustycap", "-4", "-6", "h", "80"]).is_err());
+    }
+
+    #[test]
+    fn cli_parses_zero_io_and_source() {
+        let c = Cli::try_parse_from(["rustycap", "-z", "-s", "10.0.0.1", "-g", "1234", "host", "80"])
+            .unwrap();
+        assert!(c.zero_io);
+        assert_eq!(c.source.as_deref(), Some("10.0.0.1"));
+        assert_eq!(c.source_port, Some(1234));
+    }
+
+    #[test]
+    fn source_bind_addr_defaults_and_parse() {
+        assert_eq!(
+            source_bind_addr(None, None, false).unwrap(),
+            "0.0.0.0:0".parse().unwrap()
+        );
+        assert_eq!(
+            source_bind_addr(None, None, true).unwrap(),
+            "[::]:0".parse().unwrap()
+        );
+        assert_eq!(
+            source_bind_addr(Some("10.0.0.5"), Some(5353), false).unwrap(),
+            "10.0.0.5:5353".parse().unwrap()
+        );
+        assert!(source_bind_addr(Some("not-an-ip"), None, false).is_err());
+    }
+
+    #[test]
+    fn connect_tcp_binds_requested_source() {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let h = thread::spawn(move || {
+            let _ = listener.accept();
+        });
+        // socket2 source-bind path: bind 127.0.0.1:<ephemeral>, connect loopback.
+        let s = connect_tcp(addr, Some("127.0.0.1"), None, Some(2)).unwrap();
+        assert!(s.local_addr().unwrap().ip().is_ipv4());
+        assert_eq!(s.peer_addr().unwrap(), addr);
+        drop(s);
+        let _ = h.join();
     }
 
     #[test]

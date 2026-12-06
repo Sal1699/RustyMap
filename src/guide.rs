@@ -619,7 +619,8 @@ pub fn print_guide() {
     line("                      --hex dump; --ssl TLS full-duplex (connect=client no-verify");
     line("                      / listen=server self-signed effimero);");
     line("                      -w SEC idle/connect-timeout, -k keep-open (listen),");
-    line("                      --crlf LF->CRLF, --recv-only/--send-only, -4/-6 (ncat-style)");
+    line("                      --crlf LF->CRLF, --recv-only/--send-only, -4/-6,");
+    line("                      -z zero-I/O (check porta), -s/-g source addr/porta (ncat-style)");
 
     section("ALTRO");
     line("--help                Help breve (clap)");
