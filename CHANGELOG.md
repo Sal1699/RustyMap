@@ -4,6 +4,30 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.132.0] - 2026-12-06
+
+**[opt-in] `--host-parallel N` — parallel-host connect sweep with a GLOBAL fd
+budget.** The connect-scan sweep already scans several hosts at once (auto
+1→16), but each host drew from its own per-host probe pool, so raising host
+concurrency risked `host_concurrency × --max-parallel` open sockets → EMFILE on
+large sweeps (lab bug-09 landmine). `--host-parallel N` (opt-in; `0` = automatic,
+the unchanged default) overrides the host concurrency **and** installs a single
+GLOBAL semaphore (sized to `--max-parallel`) that every default-path connect
+probe across all hosts draws from — so total in-flight connects stay bounded no
+matter how many hosts run concurrently. When the flag is unset the connect path
+is byte-identical to before; `--adaptive` sweeps were already globally bounded
+by their shared limiter.
+
+This is the deferred roadmap perf lever, now safe to attempt because the global
+budget removes the EMFILE risk that kept it unshipped. **NEEDS-KALI**: the real
+sweep speedup and EMFILE-safety can only be measured on a multi-host lab target
+(the Windows dev box has one host); the logic is unit-covered and the default
+path is provably untouched. Implemented as a module-global budget (same pattern
+as the existing proxy-chain / max-retries globals), set only when opted in.
+
+Debug pass: `clippy -D warnings` clean on all three bins; scanner budget test +
+full suite green. guide.rs updated.
+
 ## [0.131.0] - 2026-12-06
 
 **Clippy-1.99 modernization + companion-tool features + detection coverage.**

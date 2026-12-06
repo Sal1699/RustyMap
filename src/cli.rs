@@ -544,6 +544,14 @@ pub struct Cli {
     #[arg(long = "max-hostgroup", default_value_t = 0)]
     pub max_hostgroup: usize,
 
+    /// [opt-in] Scan this many HOSTS concurrently on a connect-scan sweep
+    /// (overrides the automatic 1→16 host concurrency). A single GLOBAL fd
+    /// budget (= --max-parallel) is shared across them, so total in-flight
+    /// connects stay under the OS limit regardless of how many hosts run at
+    /// once. 0 = automatic (default behaviour, unchanged). Needs lab tuning.
+    #[arg(long = "host-parallel", default_value_t = 0)]
+    pub host_parallel: usize,
+
     /// Connection timeout in milliseconds
     #[arg(long = "timeout", default_value_t = 1500)]
     pub timeout_ms: u64,

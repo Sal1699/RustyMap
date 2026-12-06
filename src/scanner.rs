@@ -28,6 +28,27 @@ pub fn set_proxy_chain(chain: Vec<crate::proxy::ProxyKind>) {
     let _ = PROXY_CHAIN.set(chain);
 }
 
+/// Optional GLOBAL fd budget for parallel-host sweeps (opt-in `--host-parallel`).
+/// When set, every default-path connect probe — across ALL concurrently-scanned
+/// hosts — draws a permit from this single shared semaphore, so raising host
+/// concurrency can never exceed the OS fd ceiling (lab bug-09 EMFILE). Unset
+/// (the default) → `None` → no throttle and the connect path is byte-identical
+/// to before. (The `--adaptive` path is already globally bounded by its shared
+/// `AdaptiveLimiter` semaphore, so this applies to the default path.)
+static SWEEP_FD_BUDGET: once_cell::sync::OnceCell<Arc<tokio::sync::Semaphore>> =
+    once_cell::sync::OnceCell::new();
+
+/// Install the global sweep fd budget (idempotent; first call wins).
+pub fn set_sweep_fd_budget(permits: usize) {
+    let _ = SWEEP_FD_BUDGET.set(Arc::new(tokio::sync::Semaphore::new(permits.max(1))));
+}
+
+/// Installed budget's current permit count (test-only diagnostic).
+#[cfg(test)]
+pub fn sweep_fd_budget_permits() -> Option<usize> {
+    SWEEP_FD_BUDGET.get().map(|s| s.available_permits())
+}
+
 async fn dial(addr: SocketAddr, dur: Duration) -> Result<TcpStream, std::io::Error> {
     if let Some(chain) = PROXY_CHAIN.get() {
         let target = format!("{}:{}", addr.ip(), addr.port());
@@ -211,6 +232,13 @@ pub async fn tcp_connect_scan(
                 if cancel.load(Ordering::Relaxed) {
                     return PortResult { port, state: PortState::Filtered, rtt: Duration::from_millis(0), service: None };
                 }
+                // Opt-in global fd budget (`--host-parallel`): held across the
+                // connect so the TOTAL in-flight connects across all sweep hosts
+                // stay under the OS limit. `None` (default) → no throttle.
+                let _fd_permit = match SWEEP_FD_BUDGET.get() {
+                    Some(b) => b.clone().acquire_owned().await.ok(),
+                    None => None,
+                };
                 let addr = SocketAddr::new(ip, port);
                 let t0 = Instant::now();
                 // Retry only on Filtered (timeout) up to MAX_RETRIES — closed
@@ -285,5 +313,21 @@ pub async fn tcp_connect_scan(
         os: None,
         device: None,
         mac: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_fd_budget_is_set_once_with_permit_count() {
+        // Installing the budget exposes its permit count; a second install is
+        // ignored (OnceCell set-once), so the first width wins. Nothing is
+        // acquired in a unit test, so available == the installed size.
+        set_sweep_fd_budget(123);
+        assert_eq!(sweep_fd_budget_permits(), Some(123));
+        set_sweep_fd_budget(7); // ignored
+        assert_eq!(sweep_fd_budget_permits(), Some(123));
     }
 }

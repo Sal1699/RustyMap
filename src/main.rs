@@ -2671,6 +2671,12 @@ async fn run(mut args: Cli) -> Result<()> {
 
     let results: Vec<HostResult> = match scan_type {
         ScanType::Connect => {
+            // --host-parallel: install the shared GLOBAL fd budget (= the probe
+            // pool width) so scanning many hosts at once can't exceed the OS fd
+            // limit. Only when opted in; otherwise the default path is untouched.
+            if args.host_parallel > 0 {
+                scanner::set_sweep_fd_budget(parallel);
+            }
             run_connect(
                 targets,
                 port_list.clone(),
@@ -2681,6 +2687,7 @@ async fn run(mut args: Cli) -> Result<()> {
                 limiter.clone(),
                 std::time::Duration::from_millis(args.scan_delay_ms),
                 std::time::Duration::from_secs(args.host_timeout_secs),
+                args.host_parallel,
             )
             .await
         }
@@ -4101,12 +4108,21 @@ async fn run_connect(
     limiter: Option<Arc<AdaptiveLimiter>>,
     scan_delay: std::time::Duration,
     host_timeout: std::time::Duration,
+    host_parallel: usize,
 ) -> Vec<HostResult> {
-    let host_concurrency = match targets.len() {
-        0..=1 => 1,
-        2..=10 => 4,
-        11..=50 => 8,
-        _ => 16,
+    // `--host-parallel N` overrides the automatic host concurrency. It is safe
+    // to raise because the connect path draws from a single global fd budget
+    // (installed by the caller) — total in-flight connects stay bounded no
+    // matter how many hosts run at once. 0 = automatic (unchanged default).
+    let host_concurrency = if host_parallel > 0 {
+        host_parallel.min(targets.len().max(1))
+    } else {
+        match targets.len() {
+            0..=1 => 1,
+            2..=10 => 4,
+            11..=50 => 8,
+            _ => 16,
+        }
     };
     stream::iter(targets)
         .map(|t| {

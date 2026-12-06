@@ -255,6 +255,9 @@ pub fn print_guide() {
     section("TIMING & PERFORMANCE");
     line("-t, --timing 0-5      Template (0=paranoid ... 3=default ... 5=insane)");
     line("--max-parallel N      Max connessioni parallele (default 500)");
+    line("--host-parallel N     [opt-in] scansiona N HOST insieme su sweep connect-scan");
+    line("                      (override dell'auto 1->16); budget-fd GLOBALE condiviso");
+    line("                      (=--max-parallel) → niente EMFILE. 0=auto (default)");
     line("--timeout MS          Timeout per connessione, limite SUPERIORE (default 1500):");
     line("                      una volta osservati gli RTT reali, l'attesa per-porta si");
     line("                      restringe verso ~10×RTT (floor adattivo) — una porta");
