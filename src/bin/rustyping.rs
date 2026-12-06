@@ -63,6 +63,11 @@ struct Cli {
     /// Force IPv6 when the host resolves to both A and AAAA records.
     #[arg(short = '6', long = "ipv6")]
     ipv6: bool,
+
+    /// Emit one JSON object (probes + stats) instead of the human-readable
+    /// lines — for `jq`/pipelines. Printed once at the end (on Ctrl-C in `-c 0`).
+    #[arg(long = "json")]
+    json: bool,
 }
 
 /// Outcome of a single probe.
@@ -269,15 +274,17 @@ fn main() -> ExitCode {
     };
 
     let continuous = cli.count == 0;
-    let count_label = if continuous {
-        "continuous (Ctrl-C to stop)".to_string()
-    } else {
-        format!("{} probe(s)/port", cli.count)
-    };
-    println!(
-        "rustyping {} {} ({}) — port(s) [{}] — {}",
-        proto, cli.host, ip, cli.port, count_label
-    );
+    if !cli.json {
+        let count_label = if continuous {
+            "continuous (Ctrl-C to stop)".to_string()
+        } else {
+            format!("{} probe(s)/port", cli.count)
+        };
+        println!(
+            "rustyping {} {} ({}) — port(s) [{}] — {}",
+            proto, cli.host, ip, cli.port, count_label
+        );
+    }
 
     // Ctrl-C flips the flag so the loop stops cleanly and still prints a summary.
     let running = Arc::new(AtomicBool::new(true));
@@ -290,6 +297,7 @@ fn main() -> ExitCode {
     let mut rtts: Vec<Duration> = Vec::new();
     let mut sent = 0u64;
     let mut received = 0u64;
+    let mut probes: Vec<serde_json::Value> = Vec::new(); // only filled when --json
 
     let mut seq = 1u64;
     'outer: loop {
@@ -313,8 +321,20 @@ fn main() -> ExitCode {
             if outcome.received() {
                 received += 1;
             }
-            if let Some(r) = outcome.rtt() {
+            let rtt_opt = outcome.rtt();
+            if let Some(r) = rtt_opt {
                 rtts.push(r);
+            }
+            if cli.json {
+                probes.push(serde_json::json!({
+                    "proto": proto,
+                    "ip": ip.to_string(),
+                    "port": port,
+                    "seq": seq,
+                    "state": outcome.label(),
+                    "rtt_ms": rtt_opt.map(ms),
+                }));
+            } else if let Some(r) = rtt_opt {
                 println!(
                     "probe {} {}:{} seq={} {} rtt={:.2}ms",
                     proto, ip, port, seq, outcome.label(), ms(r)
@@ -339,19 +359,46 @@ fn main() -> ExitCode {
     } else {
         0.0
     };
-    println!("\n--- {} rustyping statistics ---", cli.host);
-    print!("{} probes sent, {} received, {:.0}% loss", sent, received, loss);
-    if let Some((mn, av, mx)) = rtt_stats(&rtts) {
-        let mdev = rtt_mdev(&rtts).unwrap_or_default();
+    if cli.json {
+        let rtt_ms = match rtt_stats(&rtts) {
+            Some((mn, av, mx)) => serde_json::json!({
+                "min": ms(mn),
+                "avg": ms(av),
+                "max": ms(mx),
+                "mdev": ms(rtt_mdev(&rtts).unwrap_or_default()),
+            }),
+            None => serde_json::Value::Null,
+        };
+        let out = serde_json::json!({
+            "proto": proto,
+            "host": cli.host,
+            "ip": ip.to_string(),
+            "ports": ports,
+            "sent": sent,
+            "received": received,
+            "loss_pct": loss,
+            "rtt_ms": rtt_ms,
+            "probes": probes,
+        });
         println!(
-            " | rtt min/avg/max/mdev = {:.2}/{:.2}/{:.2}/{:.2} ms",
-            ms(mn),
-            ms(av),
-            ms(mx),
-            ms(mdev)
+            "{}",
+            serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".to_string())
         );
     } else {
-        println!();
+        println!("\n--- {} rustyping statistics ---", cli.host);
+        print!("{} probes sent, {} received, {:.0}% loss", sent, received, loss);
+        if let Some((mn, av, mx)) = rtt_stats(&rtts) {
+            let mdev = rtt_mdev(&rtts).unwrap_or_default();
+            println!(
+                " | rtt min/avg/max/mdev = {:.2}/{:.2}/{:.2}/{:.2} ms",
+                ms(mn),
+                ms(av),
+                ms(mx),
+                ms(mdev)
+            );
+        } else {
+            println!();
+        }
     }
 
     // Exit 0 if the host answered at least once, else 1 (ping convention).
@@ -431,6 +478,14 @@ mod tests {
         assert!(c.udp);
         assert_eq!(c.port, "53");
         assert_eq!(c.count, 3);
+    }
+
+    #[test]
+    fn cli_parses_json_flag() {
+        let c = Cli::try_parse_from(["rustyping", "--json", "h"]).unwrap();
+        assert!(c.json);
+        let d = Cli::try_parse_from(["rustyping", "h"]).unwrap();
+        assert!(!d.json);
     }
 
     #[test]

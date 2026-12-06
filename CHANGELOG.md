@@ -4,6 +4,24 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.130.0] - 2026-12-06
+
+**rustyping — `--json` output.** Adds a machine-readable mode for pipelines:
+with `--json`, rustyping suppresses the human-readable header/per-probe lines/
+summary and instead prints a single JSON object at the end (on Ctrl-C in `-c 0`
+continuous mode) — `{proto, host, ip, ports[], sent, received, loss_pct,
+rtt_ms:{min,avg,max,mdev}|null, probes:[{proto,ip,port,seq,state,rtt_ms|null}]}`.
+Built with `serde_json` (already a crate dependency), so string escaping and
+null handling are correct. Default (non-JSON) output is unchanged.
+
+Deferred (dep-adding nicety, offered): reverse-DNS display of the resolved IP —
+the sync, self-contained probe tool has no resolver and PTR lookups would pull
+in an async/heavy resolver, disproportionate for a display nicety.
+
+Tests: +1 (`--json` flag parse). rustyping now 20 unit tests; `clippy -D
+warnings` clean. Smoke: `--json` output parses as well-formed JSON with the
+expected fields and `null` RTTs for unanswered probes.
+
 ## [0.129.0] - 2026-12-06
 
 **rustycap — `-z` zero-I/O and `-s`/`-g` source address/port.** Companion-tool
