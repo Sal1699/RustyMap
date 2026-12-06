@@ -159,7 +159,7 @@ fn compute_ring_radius(n: usize) -> f32 {
     // overlap. radius = n * desired_arc / (2π).
     let desired_arc = HOST_R * 3.5;
     let r = (n as f32 * desired_arc) / (2.0 * PI);
-    r.max(160.0).min(380.0)
+    r.clamp(160.0, 380.0)
 }
 
 fn xml_escape(s: &str) -> String {

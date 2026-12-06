@@ -273,6 +273,12 @@ fn main() -> ExitCode {
         }
     };
 
+    // Best-effort reverse-DNS (PTR) of the resolved IP, for display. Dropped
+    // when it is just the numeric IP back (no real PTR record).
+    let ptr: Option<String> = dns_lookup::lookup_addr(&ip)
+        .ok()
+        .filter(|p| !p.is_empty() && *p != ip.to_string());
+
     let continuous = cli.count == 0;
     if !cli.json {
         let count_label = if continuous {
@@ -280,9 +286,13 @@ fn main() -> ExitCode {
         } else {
             format!("{} probe(s)/port", cli.count)
         };
+        let ip_disp = match &ptr {
+            Some(p) => format!("{ip} [{p}]"),
+            None => ip.to_string(),
+        };
         println!(
             "rustyping {} {} ({}) — port(s) [{}] — {}",
-            proto, cli.host, ip, cli.port, count_label
+            proto, cli.host, ip_disp, cli.port, count_label
         );
     }
 
@@ -373,6 +383,7 @@ fn main() -> ExitCode {
             "proto": proto,
             "host": cli.host,
             "ip": ip.to_string(),
+            "ptr": ptr,
             "ports": ports,
             "sent": sent,
             "received": received,

@@ -87,6 +87,26 @@ const SQL_ERROR_FINGERPRINTS: &[&str] = &[
     "incorrect syntax near",
     "microsoft ole db provider for sql server",
     "db2 sql error",
+    // v0.131.0: broaden driver/engine coverage (MariaDB, SQLite, Firebird,
+    // Sybase, Informix + JDBC/.NET/ODBC/PDO exception strings) — all are
+    // specific driver/error identifiers, so they stay low-FP.
+    "check the manual that corresponds to your mariadb",
+    "com.mysql.jdbc.exceptions",
+    "mysql_num_rows()",
+    "org.postgresql.util.psqlexception",
+    "valid postgresql result",
+    "org.sqlite.jdbc",
+    "sqlite_error",
+    "system.data.sqlclient.sqlexception",
+    "com.microsoft.sqlserver.jdbc.sqlserverexception",
+    "conversion failed when converting",
+    "[microsoft][odbc sql server driver]",
+    "ora-00942",
+    "oracle.jdbc.driver",
+    "sybase message:",
+    "com.informix.jdbc",
+    "dynamic sql error",
+    "pdoexception",
 ];
 
 /// Signatures that appear only when a path-traversal payload actually read a
@@ -553,7 +573,12 @@ mod tests {
         // Coverage expanded past the original MySQL/PG/MSSQL/Oracle/SQLite set.
         assert!(SQL_ERROR_FINGERPRINTS.contains(&"incorrect syntax near"));
         assert!(SQL_ERROR_FINGERPRINTS.contains(&"syntax error at or near"));
-        assert!(SQL_ERROR_FINGERPRINTS.len() >= 20);
+        // v0.131.0 driver/engine additions (MariaDB, .NET SqlClient, PHP PDO).
+        assert!(SQL_ERROR_FINGERPRINTS
+            .contains(&"check the manual that corresponds to your mariadb"));
+        assert!(SQL_ERROR_FINGERPRINTS.contains(&"system.data.sqlclient.sqlexception"));
+        assert!(SQL_ERROR_FINGERPRINTS.contains(&"pdoexception"));
+        assert!(SQL_ERROR_FINGERPRINTS.len() >= 35);
     }
 
     #[test]

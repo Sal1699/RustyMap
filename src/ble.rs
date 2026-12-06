@@ -108,7 +108,7 @@ pub async fn scan(duration_secs: u64) -> Result<()> {
 
     // Sort by RSSI (strongest first)
     let mut entries: Vec<_> = best.into_iter().collect();
-    entries.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.1.1));
 
     println!(
         "\n{:<20} {:<6}  {:<20}  {}",

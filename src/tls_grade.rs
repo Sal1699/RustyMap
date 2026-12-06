@@ -289,10 +289,12 @@ pub async fn grade(
     enum_result: &TlsEnum,
     dur: Duration,
 ) -> TlsGrade {
-    let mut g = TlsGrade::default();
-    g.sslv2 = probe_sslv2(ip, port, dur).await;
-    g.sslv3 = probe_sslv3(ip, port, dur).await;
-    g.heartbleed = probe_heartbleed(ip, port, dur).await;
+    let mut g = TlsGrade {
+        sslv2: probe_sslv2(ip, port, dur).await,
+        sslv3: probe_sslv3(ip, port, dur).await,
+        heartbleed: probe_heartbleed(ip, port, dur).await,
+        ..Default::default()
+    };
 
     // Build the verdict.
     let mut grade = if enum_result.tls13 { Grade::APlus } else { Grade::A };

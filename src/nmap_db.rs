@@ -246,7 +246,7 @@ pub fn match_fingerprint(observed: &HashMap<String, TestFields>) -> Vec<(&'stati
             scored.push((e.name.as_str(), e.cpe.as_slice(), pct));
         }
     }
-    scored.sort_by(|a, b| b.2.cmp(&a.2));
+    scored.sort_by_key(|e| std::cmp::Reverse(e.2));
     scored.truncate(5);
     scored
 }

@@ -124,7 +124,7 @@ pub fn build(hosts: &[HostResult], elapsed_secs: f64) -> ExecutiveSummary {
     top_services.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     top_services.truncate(5);
 
-    per_host_open.sort_by(|a, b| b.1.cmp(&a.1));
+    per_host_open.sort_by_key(|e| std::cmp::Reverse(e.1));
     let most_exposed_host = per_host_open.into_iter().next();
 
     sensitive.sort();

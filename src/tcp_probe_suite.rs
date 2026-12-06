@@ -1085,10 +1085,7 @@ fn capture_seq_sample(
             }
         }
     });
-    match chan_rx.recv_timeout(timeout) {
-        Ok(s) => s,
-        Err(_) => None,
-    }
+    chan_rx.recv_timeout(timeout).unwrap_or_default()
 }
 
 /// nmap's six SEQ probes (#1–#6, each with its own window + option set) →

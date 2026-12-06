@@ -323,7 +323,7 @@ pub fn print_origin_candidates(apex: &str, candidates: &[OriginCandidate]) {
         by_ip.entry(c.ip).or_default().push(c);
     }
     let mut ips: Vec<_> = by_ip.iter().collect();
-    ips.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    ips.sort_by_key(|e| std::cmp::Reverse(e.1.len()));
 
     println!(
         "\n{}",

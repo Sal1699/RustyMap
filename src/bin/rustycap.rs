@@ -107,6 +107,15 @@ struct Cli {
     #[arg(short = 'g', long = "source-port", value_name = "PORT")]
     source_port: Option<u16>,
 
+    /// TLS listen (`--ssl -l`): serve this PEM certificate chain instead of the
+    /// auto-generated ephemeral self-signed one. Requires --ssl-key.
+    #[arg(long = "ssl-cert", value_name = "PEM", requires = "ssl_key")]
+    ssl_cert: Option<String>,
+
+    /// TLS listen: the PEM private key paired with --ssl-cert.
+    #[arg(long = "ssl-key", value_name = "PEM", requires = "ssl_cert")]
+    ssl_key: Option<String>,
+
     /// Port (alternative to the positional port; handy for `-l -p PORT`)
     #[arg(short = 'p', long = "port")]
     port_opt: Option<u16>,
@@ -481,14 +490,44 @@ fn ssl_precheck(ssl: bool, udp: bool, _listen: bool) -> Result<(), &'static str>
     Ok(())
 }
 
-/// Build a server TLS config from an ephemeral self-signed certificate,
-/// generated fresh per run (like `ncat --ssl -l`). No cert files needed; a
-/// verifying client will of course reject it, which is expected for recon.
-fn tls_server_config() -> std::io::Result<Arc<ServerConfig>> {
-    let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string()])
-        .map_err(|e| std::io::Error::other(format!("self-signed cert: {e}")))?;
-    let cert_chain = vec![ck.cert.der().clone()];
-    let key = PrivateKeyDer::Pkcs8(ck.key_pair.serialize_der().into());
+/// Load a PEM certificate chain from a file.
+fn load_certs_pem(path: &str) -> std::io::Result<Vec<CertificateDer<'static>>> {
+    let data = std::fs::read(path)?;
+    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut &data[..])
+        .collect::<Result<_, _>>()
+        .map_err(|e| std::io::Error::other(format!("cert PEM {path}: {e}")))?;
+    if certs.is_empty() {
+        return Err(std::io::Error::other(format!("no certificates in {path}")));
+    }
+    Ok(certs)
+}
+
+/// Load the first PEM private key (PKCS#8 / PKCS#1 / SEC1) from a file.
+fn load_key_pem(path: &str) -> std::io::Result<PrivateKeyDer<'static>> {
+    let data = std::fs::read(path)?;
+    rustls_pemfile::private_key(&mut &data[..])
+        .map_err(|e| std::io::Error::other(format!("key PEM {path}: {e}")))?
+        .ok_or_else(|| std::io::Error::other(format!("no private key in {path}")))
+}
+
+/// Build a server TLS config. With `cert_path`+`key_path` it serves a
+/// user-supplied PEM cert/key; otherwise it generates an ephemeral self-signed
+/// certificate fresh per run (like `ncat --ssl -l`) — zero-config for recon.
+fn tls_server_config(
+    cert_path: Option<&str>,
+    key_path: Option<&str>,
+) -> std::io::Result<Arc<ServerConfig>> {
+    let (cert_chain, key) = match (cert_path, key_path) {
+        (Some(cp), Some(kp)) => (load_certs_pem(cp)?, load_key_pem(kp)?),
+        _ => {
+            let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string()])
+                .map_err(|e| std::io::Error::other(format!("self-signed cert: {e}")))?;
+            (
+                vec![ck.cert.der().clone()],
+                PrivateKeyDer::Pkcs8(ck.key_pair.serialize_der().into()),
+            )
+        }
+    };
     let provider = rustls::crypto::ring::default_provider();
     let cfg = ServerConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
@@ -823,6 +862,10 @@ fn main() -> ExitCode {
         eprintln!("rustycap: -z (zero-I/O) is connect-only, not valid with -l");
         return ExitCode::from(2);
     }
+    if cli.ssl_cert.is_some() && (!cli.ssl || !cli.listen) {
+        eprintln!("rustycap: --ssl-cert/--ssl-key apply to TLS listen only (need --ssl and -l)");
+        return ExitCode::from(2);
+    }
 
     let endpoint = match resolve(cli.listen, cli.port_opt, cli.a.clone(), cli.b) {
         Ok(e) => e,
@@ -970,7 +1013,7 @@ fn main() -> ExitCode {
                 // With `--ssl`, build one server config (one fresh self-signed
                 // cert) up front and reuse it for every accepted connection.
                 let tls_cfg = if cli.ssl {
-                    match tls_server_config() {
+                    match tls_server_config(cli.ssl_cert.as_deref(), cli.ssl_key.as_deref()) {
                         Ok(c) => Some(c),
                         Err(e) => {
                             eprintln!("rustycap: tls setup: {e}");
@@ -1132,7 +1175,37 @@ mod tests {
     #[test]
     fn tls_server_config_builds_from_self_signed() {
         // Cert generation + ServerConfig assembly must succeed (rcgen + rustls).
-        assert!(tls_server_config().is_ok());
+        assert!(tls_server_config(None, None).is_ok());
+    }
+
+    #[test]
+    fn tls_server_config_loads_user_pem() {
+        // Generate a cert+key with rcgen, serialize to PEM, write to temp files,
+        // then load them back through the user-cert path into a ServerConfig.
+        let ck = rcgen::generate_simple_self_signed(vec!["example.test".to_string()]).unwrap();
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let cp = dir.join(format!("rustycap_t_cert_{pid}.pem"));
+        let kp = dir.join(format!("rustycap_t_key_{pid}.pem"));
+        std::fs::write(&cp, ck.cert.pem()).unwrap();
+        std::fs::write(&kp, ck.key_pair.serialize_pem()).unwrap();
+        let r = tls_server_config(Some(cp.to_str().unwrap()), Some(kp.to_str().unwrap()));
+        let _ = std::fs::remove_file(&cp);
+        let _ = std::fs::remove_file(&kp);
+        assert!(r.is_ok(), "user PEM load failed: {:?}", r.err());
+        // A missing file is a clean error, not a panic.
+        assert!(tls_server_config(Some("/no/such/cert.pem"), Some("/no/such/key.pem")).is_err());
+    }
+
+    #[test]
+    fn cli_ssl_cert_requires_key_and_vice_versa() {
+        // clap `requires`: one without the other is rejected.
+        assert!(Cli::try_parse_from(["rustycap", "--ssl", "-l", "--ssl-cert", "c.pem", "9000"]).is_err());
+        assert!(Cli::try_parse_from(["rustycap", "--ssl", "-l", "--ssl-key", "k.pem", "9000"]).is_err());
+        assert!(Cli::try_parse_from(
+            ["rustycap", "--ssl", "-l", "--ssl-cert", "c.pem", "--ssl-key", "k.pem", "9000"]
+        )
+        .is_ok());
     }
 
     #[test]
@@ -1141,7 +1214,7 @@ mod tests {
         // sockets): the auto self-signed server config and the accept-any
         // client config must complete a handshake and move application data
         // both ways.
-        let scfg = tls_server_config().unwrap();
+        let scfg = tls_server_config(None, None).unwrap();
         let mut server = ServerConnection::new(scfg).unwrap();
         let mut client =
             ClientConnection::new(tls_client_config(), server_name_for("localhost")).unwrap();

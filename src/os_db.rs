@@ -169,7 +169,7 @@ pub fn match_os(
             (s.label, score.min(100) as u8)
         })
         .collect();
-    scored.sort_by(|a, b| b.1.cmp(&a.1));
+    scored.sort_by_key(|e| std::cmp::Reverse(e.1));
     // Only keep genuinely plausible matches (TTL + at least one other
     // signal). Below 60 the signature is too generic to name a version.
     scored.retain(|(_, c)| *c >= 60);

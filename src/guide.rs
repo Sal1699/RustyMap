@@ -613,14 +613,16 @@ pub fn print_guide() {
     line("rustyping HOST        Probe/latenza TCP-connect o --udp (nping-style)");
     line("                      -p 80,443,8000-8010 multi-porta/range, -c N (0=continuo");
     line("                      fino a Ctrl-C), --delay/--timeout MS, -4/-6 famiglia;");
-    line("                      stats loss + rtt min/avg/max/mdev; --json per pipeline");
+    line("                      reverse-DNS (PTR) dell'IP; stats loss + rtt");
+    line("                      min/avg/max/mdev; --json per pipeline");
     line("rustycap HOST PORT    Relay dati TCP/UDP connect; `-l [PORTA]` = listen;");
     line("                      -u UDP, -v verbose (con --ssl: versione/cipher/cert peer),");
     line("                      --hex dump; --ssl TLS full-duplex (connect=client no-verify");
     line("                      / listen=server self-signed effimero);");
     line("                      -w SEC idle/connect-timeout, -k keep-open (listen),");
     line("                      --crlf LF->CRLF, --recv-only/--send-only, -4/-6,");
-    line("                      -z zero-I/O (check porta), -s/-g source addr/porta (ncat-style)");
+    line("                      -z zero-I/O (check porta), -s/-g source addr/porta,");
+    line("                      --ssl-cert/--ssl-key PEM (TLS listen con cert tuo) (ncat-style)");
 
     section("ALTRO");
     line("--help                Help breve (clap)");

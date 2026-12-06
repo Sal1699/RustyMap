@@ -73,6 +73,10 @@ pub struct BruteReport {
 /// framework constructs an instance per `run()` so adapters can
 /// hold connection state locally if they want.
 #[async_trait]
+// async_trait rewrites `async fn` into a `Pin<Box<dyn Future>>` return, and the
+// macro marks it #[must_use] — but a Future is already must_use, so clippy sees
+// a redundant double. The attribute is the macro's, not ours; silence it.
+#[allow(clippy::double_must_use)]
 pub trait BruteAdapter: Send + Sync {
     fn protocol(&self) -> &'static str;
     async fn try_one(&self, cfg: &BruteConfig, user: &str, pass: &str) -> Result<bool>;

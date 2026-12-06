@@ -78,6 +78,20 @@ const SENSITIVE_PATHS: &[SensitivePath] = &[
     SensitivePath { path: "/wp-json/wp/v2/users", severity: "medium", marker: "\"slug\"", note: "WordPress REST user enumeration" },
     SensitivePath { path: "/.well-known/openid-configuration", severity: "info", marker: "issuer", note: "OIDC discovery (auth endpoints)" },
     SensitivePath { path: "/v2/_catalog", severity: "high", marker: "repositories", note: "Docker registry catalog — image inventory" },
+    // ── added v0.131.0: IaC / CI / cloud-config / DB exposures (low-FP markers) ──
+    SensitivePath { path: "/terraform.tfstate", severity: "critical", marker: "terraform_version", note: "Terraform state — resource attrs + secrets" },
+    SensitivePath { path: "/terraform.tfvars", severity: "high", marker: "=", note: "Terraform variables — often secrets" },
+    SensitivePath { path: "/.kube/config", severity: "critical", marker: "current-context", note: "kubeconfig — cluster admin credentials" },
+    SensitivePath { path: "/config/database.yml", severity: "critical", marker: "adapter", note: "Rails database config — DB credentials" },
+    SensitivePath { path: "/db.sqlite3", severity: "critical", marker: "SQLite format 3", note: "Django/SQLite database file" },
+    SensitivePath { path: "/.aws/config", severity: "high", marker: "region", note: "AWS CLI config — account/role hints" },
+    SensitivePath { path: "/actuator", severity: "low", marker: "_links", note: "Spring Actuator index — enumerates endpoints" },
+    SensitivePath { path: "/actuator/configprops", severity: "high", marker: "contexts", note: "Spring Actuator config props dump" },
+    SensitivePath { path: "/actuator/threaddump", severity: "medium", marker: "threadName", note: "Spring Actuator thread dump" },
+    SensitivePath { path: "/.gitlab-ci.yml", severity: "medium", marker: "stages", note: "GitLab CI config — pipeline/secret refs" },
+    SensitivePath { path: "/Jenkinsfile", severity: "medium", marker: "pipeline", note: "Jenkins pipeline definition" },
+    SensitivePath { path: "/.idea/dataSources.xml", severity: "high", marker: "jdbc:", note: "JetBrains data sources — DB endpoints/creds" },
+    SensitivePath { path: "/laravel.log", severity: "medium", marker: ".ERROR:", note: "Laravel log — stack traces / paths" },
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -571,6 +585,14 @@ mod tests {
         // v0.82: the two previously marker-less (FP-prone) paths now have markers.
         assert!(SENSITIVE_PATHS.iter().all(|s| !(s.path == "/backup.zip" && s.marker.is_empty())));
         assert!(SENSITIVE_PATHS.iter().any(|s| s.path == "/actuator/heapdump" && s.severity == "critical"));
+        // v0.131.0 IaC/CI/cloud additions.
+        assert!(SENSITIVE_PATHS.iter().any(|s| s.path == "/terraform.tfstate" && s.severity == "critical"));
+        assert!(SENSITIVE_PATHS.iter().any(|s| s.path == "/.kube/config"));
+        // Every entry has a non-empty path and a known severity.
+        const SEVS: &[&str] = &["info", "low", "medium", "high", "critical"];
+        assert!(SENSITIVE_PATHS
+            .iter()
+            .all(|s| !s.path.is_empty() && SEVS.contains(&s.severity)));
     }
 
     #[test]

@@ -4,6 +4,43 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.131.0] - 2026-12-06
+
+**Clippy-1.99 modernization + companion-tool features + detection coverage.**
+A batch of verified improvements (debug pass: `clippy -D warnings` clean on all
+three bins; full suite 815 tests, 0 failures):
+
+- **Clippy-1.99 modernization.** Fixed the ~23 style lints that surfaced on the
+  main binary under the newer clippy — 5 descending `sort_by` → `sort_by_key(Reverse)`,
+  `max().min()` → `clamp()`, a `match` → `unwrap_or_default()`, a range-index
+  loop → `enumerate()`, a `default()`-then-reassign → struct literal, and the
+  async_trait `double_must_use` suppressed; the two cosmetic doc lints
+  (`doc_lazy_continuation`, `doc_overindented_list_items`) are crate-allowed.
+  `clippy -D warnings` passes on all three binaries again.
+- **rustycap `--ssl-cert` / `--ssl-key`.** TLS listen (`--ssl -l`) can now serve
+  a user-supplied PEM certificate chain + key (PKCS#8/PKCS#1/SEC1 via
+  `rustls-pemfile`) instead of the ephemeral self-signed one. The flags require
+  each other and apply only to TLS listen.
+- **rustyping reverse-DNS.** The resolved IP's PTR is shown in the header
+  (`ip [host]`) and as a `"ptr"` field in `--json` — best-effort (blocking
+  getnameinfo), dropped when it's just the numeric IP back.
+- **Injection — broader SQLi error fingerprints.** +18 driver/engine signatures
+  (MariaDB, SQLite, Firebird, Sybase, Informix, JDBC/.NET/ODBC/PDO exception
+  strings), all specific/low-FP, for `--owasp-scan` SQLi.
+- **Web-scan / exposure detection (toward Nessus).** +13 sensitive paths for
+  `--web-scan`: Terraform state/vars, kubeconfig, Rails `database.yml`, Django
+  `db.sqlite3`, AWS config, more Spring Actuator endpoints, GitLab CI /
+  Jenkinsfile, JetBrains data sources, Laravel logs — each with a low-FP marker.
+- **`--guide`** refreshed for the new companion flags.
+
+New deps: `rustls-pemfile`, `dns-lookup`. No change to the default scan path.
+
+Deferred to focused follow-ups (not safely crammable here): the parallel-host-
+sweep performance redesign (ships opt-in next as v0.132.0 — it touches the
+scanner core and needs Kali validation of EMFILE-safety + the real speedup,
+which the Windows dev box can't measure); a broad Rhai-script audit; console-
+output polish.
+
 ## [0.130.1] - 2026-12-06
 
 **Build hygiene — npcap dead-code on the Linux build.** v0.127.1 silenced the 13

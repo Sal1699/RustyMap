@@ -1,6 +1,6 @@
 [package]
 name = "rustymap"
-version = "0.130.1"
+version = "0.131.0"
 edition = "2021"
 description = "A Rust port of nmap for network exploration and security auditing"
 license = "MIT"
@@ -67,11 +67,15 @@ tokio-rustls = "0.26"
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "tls12"] }
 # Ephemeral self-signed certificate for `rustycap --ssl -l` (TLS listen).
 # Reuses the `ring` crypto backend already pulled in by rustls (no aws-lc / cmake).
-rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring", "pem"] }
 x509-parser = "0.16"
 # MySQL 8 `caching_sha2_password` full-auth: RSA-OAEP(SHA-1) encrypt of the
 # password with the server's public key (pure-Rust, no C deps).
 rsa = { version = "0.9", features = ["pem"] }
+# PEM cert/key loading for `rustycap --ssl -l --ssl-cert/--ssl-key`.
+rustls-pemfile = "2"
+# Blocking reverse-DNS (getnameinfo) for the rustyping PTR display — no runtime.
+dns-lookup = "2"
 ratatui = "0.28"
 crossterm = "0.28"
 indicatif = "0.17"

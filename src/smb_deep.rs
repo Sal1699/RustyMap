@@ -273,8 +273,8 @@ fn parse_target_info(av: &[u8], info: &mut SmbDeepInfo) {
                 // FILETIME (8 bytes, LE)
                 if value.len() == 8 => {
                     let mut ts: u64 = 0;
-                    for i in 0..8 {
-                        ts |= (value[i] as u64) << (8 * i);
+                    for (i, &b) in value.iter().enumerate() {
+                        ts |= (b as u64) << (8 * i);
                     }
                     info.timestamp_filetime = Some(ts);
                 }
