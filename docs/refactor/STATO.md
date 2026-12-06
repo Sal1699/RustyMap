@@ -1,15 +1,20 @@
 # Stato del refactor scripting
 
 Versione corrente: v0.132.0 · Fase in corso: 0 · Branch: `refactor/fase-0-baseline`
-Ultimo aggiornamento: 2026-12-06 — 0.3 fatto: workspace + `cargo xtask script-audit`, metriche misurate (baseline `docs/refactor/metrics/0.132.0.json`), `SCHEMI.md` generato. Restano 0.4/0.5 (lab, utente) e 0.6.
+Ultimo aggiornamento: 2026-12-06 — **Fase 0 lato-codice COMPLETA** (0, 0.1, 0.2, 0.3, 0.6a-d). Il **gate Fase 0** resta aperto perché richiede il lab: 0.4 (baseline) e 0.5 (corpus/FP rate) li lancia l'utente su Kali → [`LAB-FASE0.md`](LAB-FASE0.md). Con "fai il resto delle fasi" proseguo in Fase 1 accumulando la validazione lab come NEEDS-KALI (pattern consueto del progetto).
 
 ## Avanzamento
 - [x] 0.1 Test compilazione + lint metadati (baseline a cricchetto) — `all_builtin_scripts_parse` esisteva già (verificato: fallisce col nome dello script su errore di sintassi); aggiunto `meta_lint_ratchet` + `tests/data/meta_lint_baseline.txt` (253 violazioni iniziali, tutte `description` < 20 char; 0 violazioni name/severity/category)
 - [x] 0.2 Statistiche di rete per script + flag `--script-stats` — thread-local col nome script (guard RAII) + contatori globali (http/tcp/byte/net_ms/tot_ms/err/to + per-porta), `record_net`/`record_total` nei 4 fn di rete, tabella a fine scansione. Test `script_stats_accounting`. JSON `script_stats` DIFFERITO a 1.7 (schema output). Misura reale su lab in 0.4.
 - [x] 0.3 `cargo xtask script-audit` + workspace/xtask — creato il workspace (`[workspace] members=["xtask"] resolver="2"` + `.cargo/config.toml` alias + crate `xtask/`, dep regex/serde/serde_json). Lo strumento analizza staticamente `scripts/*.rhai`, ricalcola tutte le metriche sez.2, classifica i 5 schemi, scrive tabella Markdown + `docs/refactor/metrics/0.132.0.json` (baseline ufficiale) + `docs/refactor/SCHEMI.md`. Modalità `--check` per CI (confronta con l'ultimo JSON, fallisce se una metrica peggiora — verificato in entrambe le direzioni). `clippy -D warnings` verde su xtask; `cargo check -p rustymap` invariato (0 warning) col workspace.
-- [ ] 0.4 Baseline sul lab (`--script-stats` + JSON) — richiede l'utente su Kali
-- [ ] 0.5 Corpus negativo (bersagli anti-falso-positivo) — richiede l'utente su Kali
-- [ ] 0.6 Correzioni immediate (redis-no-auth, old-openssh, http-grafana-login, banner porta-80)
+- [ ] 0.4 Baseline sul lab (`--script-stats` + JSON) — **NEEDS-KALI**: comandi pronti in [`LAB-FASE0.md`](LAB-FASE0.md)
+- [ ] 0.5 Corpus negativo+positivo — **NEEDS-KALI**: build Docker + attesi in [`LAB-FASE0.md`](LAB-FASE0.md)
+- [x] 0.6 Correzioni immediate — **codice fatto**, 4 commit separati; before/after empirico sul corpus = NEEDS-KALI (0.5).
+  - 0.6a `redis-no-auth`: sonda attiva `INFO server` (read-only) → `redis_version:`=critical / `-NOAUTH`=nessun finding / `-DENIED`=info. (service-reasoner → tcp-probe)
+  - 0.6b `old-openssh`: banner con suffisso `Ubuntu-/Debian-/FreeBSD-` nel range regreSSHion → **medium** (backport probabile) invece di critical. RHEL/CentOS senza suffisso → fix completo in 3.3.
+  - 0.6c `http-grafana-login`: oltre a "grafana" serve un indizio di prodotto (`public/build/` nel body, o `/api/health` con `database`+`version`/`commit`).
+  - 0.6d 6 banner (`http-{nginx,apache,openresty,caddy,lighttpd,iis}-banner`): da sola porta 80 all'elenco porte web `80,443,8080,8443,8000,8888` + `port: p.port`. **Limite noto:** 8081/9443 fuori elenco finché 1.1 non porta il nome-servizio per-porta.
+  - Verifica dev-box: `all_builtin_scripts_parse` + `meta_lint_ratchet` verdi (nessuna descrizione toccata → baseline 0.1 invariata); metriche a cricchetto non peggiorano → baseline `0.132.0.json` ancora valida.
 
 ## Mappa del codice (ricognizione sez. 4, nomi/percorsi reali)
 
