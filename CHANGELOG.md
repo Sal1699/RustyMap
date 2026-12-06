@@ -4,6 +4,17 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.130.1] - 2026-12-06
+
+**Build hygiene — npcap dead-code on the Linux build.** v0.127.1 silenced the 13
+`dead_code` warnings on the Windows dev build; the Kali v0.130.0 validation
+flagged the mirror case — 4 warnings on the Linux build from the Windows-only
+`npcap` module (the DLL-path lookup and the installer-path constants, all
+unreachable past its `cfg!(windows)` short-circuits). Silenced module-wide with
+`#![allow(dead_code)]` (inert on Windows, where they're live), matching how the
+Linux-only `kernel_guard` module is handled. `cargo build` is now warning-free
+on both platforms. No functional change.
+
 ## [0.130.0] - 2026-12-06
 
 **rustyping — `--json` output.** Adds a machine-readable mode for pipelines:

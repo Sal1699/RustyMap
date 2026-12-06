@@ -1,3 +1,12 @@
+//! Npcap runtime detection + auto-install — a Windows raw-scan prerequisite.
+//!
+//! Entirely Windows-oriented: on non-Windows the detection/install helpers
+//! short-circuit on `cfg!(windows)`, so the DLL-path lookup and the installer
+//! constants are never reached and read as dead code on the Linux/Kali build.
+//! Silence that module-wide (inert on Windows, where they are used) — the
+//! mirror image of `kernel_guard`, which is Linux-only and dead on Windows.
+#![allow(dead_code)]
+
 use anyhow::{anyhow, Result};
 use std::path::PathBuf;
 
