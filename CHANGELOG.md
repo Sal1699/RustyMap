@@ -4,6 +4,35 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.128.0] - 2026-12-06
+
+**MySQL brute — `caching_sha2_password` support (MySQL 8 default).** The mysql
+adapter spoke only `mysql_native_password` and treated the auth-switch packet
+(`0xfe`) as failure — so against a default MySQL 8.0 server (which uses
+`caching_sha2_password`) it produced silent false negatives even with correct
+credentials (lab passed only because Metasploitable ships MySQL 5.x / native).
+
+Now detects the server's advertised auth plugin and drives the full
+`caching_sha2_password` state machine:
+- Sends the fast-auth token `SHA256(pw) XOR SHA256(SHA256(SHA256(pw)) || nonce)`.
+- Handles `AuthSwitchRequest` (`0xfe`) by recomputing for the requested plugin +
+  fresh nonce (native ⇄ caching_sha2).
+- On a cache miss (`AuthMoreData 0x04` = perform-full-authentication) over a
+  plaintext socket, requests the server's RSA public key (`0x02`) and sends
+  `RSA-OAEP(SHA-1)` of `(pw||0x00) XOR repeat(nonce)` — the same exchange
+  libmysql does. Fast-auth success (`0x03`) and OK/ERR are handled too.
+
+New dependency: `rsa` 0.9 (pure-Rust, no C deps) for the full-auth path.
+
+Tests: +5 (caching_sha2 token shape/determinism/per-pw+nonce sensitivity;
+auth-plugin extraction from the handshake; caching_sha2 handshake framing; a
+full RSA-OAEP round-trip that generates a keypair, encrypts with the adapter's
+own function and confirms the server side recovers `(pw||0) XOR nonce`; bad-PEM
+/ empty-nonce rejection). brute_mysql now 14 unit tests; the native path is
+unchanged. The live full-auth flow against a real MySQL 8 server is NEEDS-KALI
+(the RSA crypto is unit-validated here; the packet/padding handshake is
+lab-confirmed there).
+
 ## [0.127.1] - 2026-12-05
 
 **Build hygiene — dead-code warnings silenced.** `cargo build` is now
