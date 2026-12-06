@@ -17,6 +17,18 @@ for p in host.ports {
     let lo = resp.body.to_lower();
     if (resp.status == 200 || resp.status == 401 || resp.status == 302 || resp.status == 403) && lo.contains("grafana") {
         if resp.status == 200 && nx200 && nxlo.contains("grafana") { continue; }
+        // The word "grafana" alone also appears on blog posts / docs that merely
+        // mention it. Require a product-specific indicator (0.6): the Grafana
+        // webpack asset path, or /api/health returning its {"database":...} JSON.
+        let strong = lo.contains("public/build/");
+        if !strong {
+            let health = http_get(`${base}/api/health`, 2500);
+            if type_of(health.body) == "string" {
+                let hlo = health.body.to_lower();
+                strong = hlo.contains("database") && (hlo.contains("version") || hlo.contains("commit"));
+            }
+        }
+        if !strong { continue; }
         findings.push(#{ severity: "info", port: p.port, message: `Grafana detected (${base}/login)` });
     }
 }
