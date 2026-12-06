@@ -568,6 +568,11 @@ pub struct Cli {
     #[arg(long = "script-trace")]
     pub script_trace: bool,
 
+    /// Print per-script network statistics (requests, bytes, time, per-port
+    /// totals) at the end of the scan — profiling the script phase.
+    #[arg(long = "script-stats")]
+    pub script_stats: bool,
+
     /// Append to output files instead of overwriting
     #[arg(long = "append-output")]
     pub append_output: bool,

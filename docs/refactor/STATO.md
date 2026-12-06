@@ -5,7 +5,7 @@ Ultimo aggiornamento: 2026-12-06 — ricognizione (sez. 4) completata, nessuna m
 
 ## Avanzamento
 - [x] 0.1 Test compilazione + lint metadati (baseline a cricchetto) — `all_builtin_scripts_parse` esisteva già (verificato: fallisce col nome dello script su errore di sintassi); aggiunto `meta_lint_ratchet` + `tests/data/meta_lint_baseline.txt` (253 violazioni iniziali, tutte `description` < 20 char; 0 violazioni name/severity/category)
-- [ ] 0.2 Statistiche di rete per script + flag `--script-stats`
+- [x] 0.2 Statistiche di rete per script + flag `--script-stats` — thread-local col nome script (guard RAII) + contatori globali (http/tcp/byte/net_ms/tot_ms/err/to + per-porta), `record_net`/`record_total` nei 4 fn di rete, tabella a fine scansione. Test `script_stats_accounting`. JSON `script_stats` DIFFERITO a 1.7 (schema output). Misura reale su lab in 0.4.
 - [ ] 0.3 `cargo xtask script-audit` (ricalcolo metriche + SCHEMI.md) + workspace/xtask
 - [ ] 0.4 Baseline sul lab (`--script-stats` + JSON) — richiede l'utente su Kali
 - [ ] 0.5 Corpus negativo (bersagli anti-falso-positivo) — richiede l'utente su Kali

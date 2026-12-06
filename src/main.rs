@@ -3552,6 +3552,9 @@ async fn run(mut args: Cli) -> Result<()> {
     // Triage = default scan (no explicit scan-type) OR depth requested.
     let scripts_in_context =
         args.service_version || args.aggressive || !args.explicit_scan_type() || args.force_scripts;
+    if args.script_stats {
+        scripting::stats_reset_and_enable();
+    }
     if !args.no_builtin_scripts
         && args.script_path.is_none()
         && !script_sweep
@@ -3599,6 +3602,9 @@ async fn run(mut args: Cli) -> Result<()> {
             Ok(Err(e)) => eprintln!("[!] script error: {}", e),
             Err(e) => eprintln!("[!] script task panicked: {}", e),
         }
+    }
+    if args.script_stats && !stdout_sink {
+        scripting::print_script_stats();
     }
 
     // --port-script: run a user-supplied external script/command (any language)

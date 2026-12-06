@@ -551,6 +551,8 @@ pub fn print_guide() {
     line("--trace-raw           Logga ogni tx/rx pacchetto raw (debug --sS)");
     line("-d, --debug           Debug log (-d, -dd, -ddd) con tag [net]/[probe]/…");
     line("--script-trace        Trace script Rhai come JSON Lines (pipe in jq)");
+    line("--script-stats        Statistiche di rete per script a fine scansione");
+    line("                      (richieste/byte/tempo, totali per porta)");
     line("--script-args-file F  Carica --script-arg da file (key=val per riga)");
     line("--append-output       Appendi ai file output invece di sovrascrivere");
     line("--max-retries N       Riprova porte filtered fino a N volte (connect)");

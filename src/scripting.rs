@@ -2,11 +2,15 @@ use crate::scanner::HostResult;
 use anyhow::{Context, Result};
 use rhai::{Array, Dynamic, Engine, Map, Scope};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+// NB: `AtomicBool`/`Ordering` are imported once at module scope near SCRIPT_TRACE.
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
@@ -15,6 +19,177 @@ pub struct Finding {
     pub port: Option<u16>,
     pub severity: String,
     pub message: String,
+}
+
+// ── 0.2 per-script network statistics ────────────────────────────────────
+// Counters attributed to the currently-running script via a thread-local, so a
+// `--script-stats` run shows where the script phase spends its time and how
+// many requests hit each web port (the ~380/port figure the refactor must cut).
+// Phase 1 (D2) will fold this into `ScanCtx`; for now it is a module global.
+static STATS_ON: AtomicBool = AtomicBool::new(false);
+static SCRIPT_STATS: once_cell::sync::Lazy<Mutex<Stats>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(Stats::default()));
+
+#[derive(Default, Clone)]
+pub struct ScriptStat {
+    pub http_requests: u64,
+    pub tcp_connections: u64,
+    pub bytes_received: u64,
+    pub net_ms: u64,
+    pub total_ms: u64,
+    pub errors: u64,
+    pub timeouts: u64,
+}
+
+#[derive(Default)]
+struct Stats {
+    per_script: HashMap<String, ScriptStat>,
+    per_port: HashMap<u16, u64>,
+}
+
+thread_local! {
+    static CUR_SCRIPT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// RAII guard: binds the current-script name for the duration of one script
+/// execution and clears it on drop — even if the script panics.
+struct ScriptGuard;
+impl ScriptGuard {
+    fn enter(name: &str) -> Self {
+        CUR_SCRIPT.with(|c| *c.borrow_mut() = Some(name.to_string()));
+        ScriptGuard
+    }
+}
+impl Drop for ScriptGuard {
+    fn drop(&mut self) {
+        CUR_SCRIPT.with(|c| *c.borrow_mut() = None);
+    }
+}
+
+/// Enable stats collection and clear any previous run's counters.
+pub fn stats_reset_and_enable() {
+    if let Ok(mut s) = SCRIPT_STATS.lock() {
+        *s = Stats::default();
+    }
+    STATS_ON.store(true, Ordering::Relaxed);
+}
+
+#[inline]
+fn stats_on() -> bool {
+    STATS_ON.load(Ordering::Relaxed)
+}
+
+/// Record one network operation against the current script + target port.
+fn record_net(is_http: bool, port: Option<u16>, bytes: u64, net: Duration, err: bool, timeout: bool) {
+    if !stats_on() {
+        return;
+    }
+    let name = CUR_SCRIPT.with(|c| c.borrow().clone()).unwrap_or_else(|| "-".to_string());
+    if let Ok(mut s) = SCRIPT_STATS.lock() {
+        let e = s.per_script.entry(name).or_default();
+        if is_http {
+            e.http_requests += 1;
+        } else {
+            e.tcp_connections += 1;
+        }
+        e.bytes_received += bytes;
+        e.net_ms += net.as_millis() as u64;
+        if err {
+            e.errors += 1;
+        }
+        if timeout {
+            e.timeouts += 1;
+        }
+        if let Some(p) = port {
+            *s.per_port.entry(p).or_default() += 1;
+        }
+    }
+}
+
+/// Record a script's total wall-clock time (set by the runner).
+fn record_total(name: &str, total: Duration) {
+    if !stats_on() {
+        return;
+    }
+    if let Ok(mut s) = SCRIPT_STATS.lock() {
+        s.per_script.entry(name.to_string()).or_default().total_ms += total.as_millis() as u64;
+    }
+}
+
+/// Port implied by an `http(s)://host:port/...` URL (defaulting 80/443).
+fn url_port(url: &str) -> Option<u16> {
+    let rest = url.split("://").nth(1)?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let hostport = authority.rsplit('@').next()?; // drop userinfo
+    if let Some(p) = hostport.rsplit(':').next().and_then(|s| s.parse::<u16>().ok()) {
+        // Only treat as a port if there was actually a ':' after the host.
+        if hostport.contains(':') && !hostport.ends_with(']') {
+            return Some(p);
+        }
+    }
+    if url.starts_with("https://") {
+        Some(443)
+    } else if url.starts_with("http://") {
+        Some(80)
+    } else {
+        None
+    }
+}
+
+/// Print the collected per-script network statistics (`--script-stats`).
+pub fn print_script_stats() {
+    let s = match SCRIPT_STATS.lock() {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    if s.per_script.is_empty() {
+        println!("\n[script-stats] nessuna attivita' di rete registrata");
+        return;
+    }
+    let mut rows: Vec<(&String, &ScriptStat)> = s.per_script.iter().collect();
+    rows.sort_by_key(|(_, st)| std::cmp::Reverse(st.total_ms));
+    println!("\n── script-stats (per script, ordinato per tempo totale) ──");
+    println!(
+        "{:<36} {:>5} {:>5} {:>9} {:>8} {:>8} {:>4} {:>4}",
+        "script", "http", "tcp", "bytes", "net_ms", "tot_ms", "err", "to"
+    );
+    let (mut th, mut tt, mut tb) = (0u64, 0u64, 0u64);
+    for (name, st) in &rows {
+        println!(
+            "{:<36} {:>5} {:>5} {:>9} {:>8} {:>8} {:>4} {:>4}",
+            name,
+            st.http_requests,
+            st.tcp_connections,
+            st.bytes_received,
+            st.net_ms,
+            st.total_ms,
+            st.errors,
+            st.timeouts
+        );
+        th += st.http_requests;
+        tt += st.tcp_connections;
+        tb += st.bytes_received;
+    }
+    println!("{:<36} {:>5} {:>5} {:>9}", "TOTALE", th, tt, tb);
+    let mut ports: Vec<(&u16, &u64)> = s.per_port.iter().collect();
+    ports.sort_by_key(|(p, _)| **p);
+    let ptxt = ports
+        .iter()
+        .map(|(p, c)| format!("{p}={c}"))
+        .collect::<Vec<_>>()
+        .join("  ");
+    if !ptxt.is_empty() {
+        println!("richieste per porta: {ptxt}");
+    }
+}
+
+/// Test-only: counters recorded for a given script.
+#[cfg(test)]
+fn stat_for(name: &str) -> Option<ScriptStat> {
+    SCRIPT_STATS
+        .lock()
+        .ok()
+        .and_then(|s| s.per_script.get(name).cloned())
 }
 
 fn host_to_map(h: &HostResult) -> Map {
@@ -903,6 +1078,7 @@ fn build_engine() -> Engine {
     engine.register_fn("tcp_send", |host: &str, port: i64, payload: &str, timeout_ms: i64| -> String {
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
         let port = port.clamp(1, 65535) as u16;
+        let t0 = Instant::now();
         let mut addrs = match (host, port).to_socket_addrs() {
             Ok(a) => a,
             Err(_) => return String::new(),
@@ -913,17 +1089,27 @@ fn build_engine() -> Engine {
         };
         let mut s = match std::net::TcpStream::connect_timeout(&addr, timeout) {
             Ok(s) => s,
-            Err(_) => return String::new(),
+            Err(e) => {
+                record_net(false, Some(port), 0, t0.elapsed(), true, e.kind() == std::io::ErrorKind::TimedOut);
+                return String::new();
+            }
         };
         let _ = s.set_read_timeout(Some(timeout));
         let _ = s.set_write_timeout(Some(timeout));
         if !payload.is_empty() && s.write_all(payload.as_bytes()).is_err() {
+            record_net(false, Some(port), 0, t0.elapsed(), true, false);
             return String::new();
         }
         let mut buf = [0u8; 8192];
         match s.read(&mut buf) {
-            Ok(n) => String::from_utf8_lossy(&buf[..n]).into_owned(),
-            Err(_) => String::new(),
+            Ok(n) => {
+                record_net(false, Some(port), n as u64, t0.elapsed(), false, false);
+                String::from_utf8_lossy(&buf[..n]).into_owned()
+            }
+            Err(e) => {
+                record_net(false, Some(port), 0, t0.elapsed(), true, e.kind() == std::io::ErrorKind::TimedOut);
+                String::new()
+            }
         }
     });
 
@@ -932,6 +1118,7 @@ fn build_engine() -> Engine {
     engine.register_fn("udp_send", |host: &str, port: i64, payload: &str, timeout_ms: i64| -> String {
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
         let port = port.clamp(1, 65535) as u16;
+        let t0 = Instant::now();
         let mut addrs = match (host, port).to_socket_addrs() {
             Ok(a) => a,
             Err(_) => return String::new(),
@@ -947,12 +1134,19 @@ fn build_engine() -> Engine {
         let _ = sock.set_read_timeout(Some(timeout));
         let _ = sock.set_write_timeout(Some(timeout));
         if sock.send_to(payload.as_bytes(), addr).is_err() {
+            record_net(false, Some(port), 0, t0.elapsed(), true, false);
             return String::new();
         }
         let mut buf = [0u8; 8192];
         match sock.recv_from(&mut buf) {
-            Ok((n, _)) => String::from_utf8_lossy(&buf[..n]).into_owned(),
-            Err(_) => String::new(),
+            Ok((n, _)) => {
+                record_net(false, Some(port), n as u64, t0.elapsed(), false, false);
+                String::from_utf8_lossy(&buf[..n]).into_owned()
+            }
+            Err(e) => {
+                record_net(false, Some(port), 0, t0.elapsed(), true, e.kind() == std::io::ErrorKind::TimedOut);
+                String::new()
+            }
         }
     });
 
@@ -1080,6 +1274,8 @@ fn build_engine() -> Engine {
                 return out;
             }
         };
+        let rec_port = url_port(url);
+        let t0 = Instant::now();
         match client.get(url).send() {
             Ok(resp) => {
                 let status = resp.status().as_u16() as i64;
@@ -1091,11 +1287,13 @@ fn build_engine() -> Engine {
                     .join("\r\n");
                 let body = resp.text().unwrap_or_default();
                 let truncated: String = body.chars().take(8192).collect();
+                record_net(true, rec_port, body.len() as u64, t0.elapsed(), false, false);
                 out.insert("status".into(), Dynamic::from(status));
                 out.insert("body".into(), Dynamic::from(truncated));
                 out.insert("headers".into(), Dynamic::from(headers));
             }
-            Err(_) => {
+            Err(e) => {
+                record_net(true, rec_port, 0, t0.elapsed(), true, e.is_timeout());
                 out.insert("status".into(), Dynamic::from(0i64));
                 out.insert("body".into(), Dynamic::from(String::new()));
                 out.insert("headers".into(), Dynamic::from(String::new()));
@@ -1134,6 +1332,8 @@ fn build_engine() -> Engine {
             if !content_type.is_empty() {
                 req = req.header("Content-Type", content_type);
             }
+            let rec_port = url_port(url);
+            let t0 = Instant::now();
             match req.send() {
                 Ok(resp) => {
                     let status = resp.status().as_u16() as i64;
@@ -1145,11 +1345,15 @@ fn build_engine() -> Engine {
                         .join("\r\n");
                     let text = resp.text().unwrap_or_default();
                     let truncated: String = text.chars().take(8192).collect();
+                    record_net(true, rec_port, text.len() as u64, t0.elapsed(), false, false);
                     out.insert("status".into(), Dynamic::from(status));
                     out.insert("body".into(), Dynamic::from(truncated));
                     out.insert("headers".into(), Dynamic::from(headers));
                 }
-                Err(_) => fail(&mut out),
+                Err(e) => {
+                    record_net(true, rec_port, 0, t0.elapsed(), true, e.is_timeout());
+                    fail(&mut out);
+                }
             }
             out
         },
@@ -1388,8 +1592,12 @@ pub fn run_inline(
             scope.push_dynamic("args", Dynamic::from(args_map.clone()));
             scope.push_dynamic("findings", Dynamic::from(Array::new()));
             let host_s = h.target.ip.to_string();
+            let _guard = ScriptGuard::enter(name);
+            let run_t0 = Instant::now();
             trace_event(name, &host_s, "start", "");
-            if let Err(e) = engine.run_ast_with_scope(&mut scope, &ast) {
+            let run_res = engine.run_ast_with_scope(&mut scope, &ast);
+            record_total(name, run_t0.elapsed());
+            if let Err(e) = run_res {
                 eprintln!("[script {} host {}] runtime error: {}", name, h.target.ip, e);
                 trace_event(name, &host_s, "runtime_error", &e.to_string());
                 continue;
@@ -1465,7 +1673,11 @@ pub fn run_scripts(
             scope.push_dynamic("args", Dynamic::from(args_map.clone()));
             scope.push_dynamic("findings", Dynamic::from(Array::new()));
 
-            if let Err(e) = engine.run_ast_with_scope(&mut scope, &ast) {
+            let _guard = ScriptGuard::enter(&script_name);
+            let run_t0 = Instant::now();
+            let run_res = engine.run_ast_with_scope(&mut scope, &ast);
+            record_total(&script_name, run_t0.elapsed());
+            if let Err(e) = run_res {
                 eprintln!("[script {} host {}] runtime error: {}", script_name, h.target.ip, e);
                 continue;
             }
@@ -1605,6 +1817,26 @@ mod tests {
             ));
         }
         assert!(msg.is_empty(), "{msg}");
+    }
+
+    #[test]
+    fn script_stats_accounting() {
+        stats_reset_and_enable();
+        {
+            let _g = ScriptGuard::enter("demo-script");
+            record_net(true, Some(443), 1000, Duration::from_millis(5), false, false);
+            record_net(true, Some(443), 500, Duration::from_millis(3), false, false);
+            record_net(false, Some(6379), 0, Duration::from_millis(1), true, false);
+        }
+        let st = stat_for("demo-script").expect("stats were recorded");
+        assert_eq!(st.http_requests, 2);
+        assert_eq!(st.tcp_connections, 1);
+        assert_eq!(st.bytes_received, 1500);
+        assert_eq!(st.errors, 1);
+        assert!(st.net_ms >= 9, "net_ms = {}", st.net_ms);
+        // Guard dropped → thread-local cleared → a later op attributes to "-".
+        record_net(true, Some(80), 10, Duration::from_millis(1), false, false);
+        assert!(stat_for("-").is_some());
     }
 
     #[test]
