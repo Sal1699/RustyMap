@@ -1522,6 +1522,91 @@ mod tests {
         }
     }
 
+    // ── 0.1 meta-lint (ratchet) ──────────────────────────────────────────
+    const VALID_SEVERITIES: &[&str] = &["info", "low", "medium", "high", "critical"];
+
+    /// Parse the `// @key: value` header fields from a script source. Reads the
+    /// leading comment block (blank lines allowed) and stops at the first line
+    /// of real code. Keeps the first value seen for each key.
+    fn parse_meta(src: &str) -> std::collections::HashMap<String, String> {
+        let mut m = std::collections::HashMap::new();
+        for line in src.lines() {
+            let l = line.trim_start();
+            if l.is_empty() {
+                continue;
+            }
+            let Some(rest) = l.strip_prefix("//") else {
+                break; // first non-comment line → header block is over
+            };
+            if let Some(kv) = rest.trim_start().strip_prefix('@') {
+                if let Some((k, v)) = kv.split_once(':') {
+                    m.entry(k.trim().to_lowercase())
+                        .or_insert_with(|| v.trim().to_string());
+                }
+            }
+        }
+        m
+    }
+
+    /// Every "script: rule" metadata violation across the builtin scripts.
+    fn meta_violations() -> std::collections::BTreeSet<String> {
+        let mut v = std::collections::BTreeSet::new();
+        for (name, src) in builtin_scripts() {
+            let meta = parse_meta(src);
+            if meta.get("name").map(|s| s.as_str()) != Some(name) {
+                v.insert(format!("{name}: name"));
+            }
+            match meta.get("severity") {
+                Some(s) if VALID_SEVERITIES.contains(&s.to_lowercase().as_str()) => {}
+                _ => {
+                    v.insert(format!("{name}: severity"));
+                }
+            }
+            match meta.get("description") {
+                Some(d) if d.chars().count() >= 20 => {}
+                _ => {
+                    v.insert(format!("{name}: description"));
+                }
+            }
+            if meta.get("category").map(|c| c.trim().is_empty()).unwrap_or(true) {
+                v.insert(format!("{name}: category"));
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn meta_lint_ratchet() {
+        let baseline: std::collections::BTreeSet<String> =
+            include_str!("../tests/data/meta_lint_baseline.txt")
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(str::to_string)
+                .collect();
+        let current = meta_violations();
+
+        let new: Vec<_> = current.difference(&baseline).cloned().collect();
+        let stale: Vec<_> = baseline.difference(&current).cloned().collect();
+
+        let mut msg = String::new();
+        if !new.is_empty() {
+            msg.push_str(&format!(
+                "\n{} NUOVE violazioni metadati (correggi lo script, non aggiungere alla baseline):\n{}\n",
+                new.len(),
+                new.join("\n")
+            ));
+        }
+        if !stale.is_empty() {
+            msg.push_str(&format!(
+                "\n{} violazioni risolte ma ancora in baseline (rimuovile dal file):\n{}\n",
+                stale.len(),
+                stale.join("\n")
+            ));
+        }
+        assert!(msg.is_empty(), "{msg}");
+    }
+
     #[test]
     fn new_sdk_primitives_work() {
         let engine = build_engine();

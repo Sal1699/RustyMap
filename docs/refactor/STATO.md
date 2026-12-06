@@ -4,7 +4,7 @@ Versione corrente: v0.132.0 · Fase in corso: 0 · Branch previsto: `refactor/fa
 Ultimo aggiornamento: 2026-12-06 — ricognizione (sez. 4) completata, nessuna modifica al codice.
 
 ## Avanzamento
-- [ ] 0.1 Test compilazione di tutti gli script + lint metadati (baseline a cricchetto)
+- [x] 0.1 Test compilazione + lint metadati (baseline a cricchetto) — `all_builtin_scripts_parse` esisteva già (verificato: fallisce col nome dello script su errore di sintassi); aggiunto `meta_lint_ratchet` + `tests/data/meta_lint_baseline.txt` (253 violazioni iniziali, tutte `description` < 20 char; 0 violazioni name/severity/category)
 - [ ] 0.2 Statistiche di rete per script + flag `--script-stats`
 - [ ] 0.3 `cargo xtask script-audit` (ricalcolo metriche + SCHEMI.md) + workspace/xtask
 - [ ] 0.4 Baseline sul lab (`--script-stats` + JSON) — richiede l'utente su Kali
@@ -35,6 +35,9 @@ Ultimo aggiornamento: 2026-12-06 — ricognizione (sez. 4) completata, nessuna m
 - (2026-12-06) **D0 → ripiego.** Crate solo-binario; split `lib.rs` su 160 moduli è invasivo → test come `#[cfg(test)]` dentro i moduli (es. in fondo a `scripting.rs`, possono chiamare `build_engine` privato); per ciò che `xtask` deve eseguire a runtime, sottocomandi nascosti del binario. (Segue il documento.)
 - (2026-12-06) **Workflow override.** Questo documento sostituisce la regola di memoria "just ship (commit+tag+push, no pre-confirm)". Qui: branch per fase, commit piccoli/atomici, **niente push/tag/bump-versione senza ok esplicito**, STOP+report+conferma a fine fase.
 - (2026-12-06) **Lab non-turnkey.** I passi 0.4/0.5 (e i fixture reali) li esegue l'utente su Kali con i comandi che fornisco io.
+- (2026-12-06) **Repo non fmt-clean.** `cargo fmt --check` segnala diff in molti file pre-esistenti (benches, adaptive_timing, apk_scan, …). NON eseguo un `cargo fmt` globale (fuori scope, inquinerebbe i commit del refactor): formatto solo i file che tocco (scripting.rs è gia' pulito). Un fmt globale + `cargo fmt --check` in CI è lavoro della Fase 5 (o un commit separato su tua richiesta).
+- (2026-12-06) **Baseline clippy `--all-targets` = 8 warning** (tutti pre-esistenti nei test-target; 0 in scripting.rs). Da formalizzare in 0.3; i miei commit non la devono superare.
+- (2026-12-06) **"fai tutte le fasi"** (utente): avanzo in autonomia fase per fase senza fermarmi ai gate, come consente la sez. 1.2; mi fermo solo alle condizioni dure della sez. 1.3 (lab, cancellazione .rhai [2.4], dep non in 3.6, cambi di risultato oltre il previsto, test pre-esistente rotto). Niente push/tag senza ok.
 
 ## Discrepanze rispetto all'analisi
 - I numeri di sez. 2 sono **stime**: valgono solo dopo 0.3. Confermati finora per lettura: `Finding`/`ServiceInfo` senza `name`; `extra` non esposto; http_get crea un Client per chiamata; redirect seguiti di default; body 8192 char; `run_scripts` senza trace; 0 test script.
