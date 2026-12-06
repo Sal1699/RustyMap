@@ -5,24 +5,31 @@
 // @tags: redis, no-auth, owasp-a01
 // @references: https://redis.io/docs/manual/security/
 //
-// Reasons over service info populated by the built-in Redis probe —
-// banner usually contains "Redis" without a "NOAUTH" hint, meaning
-// anonymous commands are accepted.
+// Active read-only probe (0.6): send "INFO server" and read the reply, instead
+// of guessing from the passively-collected banner.
+//   bulk reply containing "redis_version:" -> no password set  -> critical
+//   "-NOAUTH ..."                           -> password required -> no finding
+//   "-DENIED ..."                           -> protected mode    -> info
+//   anything else / no reply                -> no finding
+// INFO is read-only; it never changes server state.
 for p in host.ports {
     if p.state != "open" { continue; }
     if p.port != 6379 && p.port != 6380 { continue; }
-    let svc = p.service;
-    if type_of(svc) != "map" { continue; }
-    let prod = svc.product;
-    if type_of(prod) != "string" { continue; }
-    if !prod.to_lower().contains("redis") { continue; }
-    let banner = svc.banner;
-    let banner_lo = if type_of(banner) == "string" { banner.to_lower() } else { "" };
-    if !banner_lo.contains("noauth") && !banner_lo.contains("authentication required") {
+    let resp = tcp_send(host.ip, p.port, "INFO server\r\n", 2500);
+    if type_of(resp) != "string" || resp == "" { continue; }
+    if resp.contains("redis_version:") {
         findings.push(#{
             severity: "critical",
             port: p.port,
-            message: "Redis appears to accept commands without authentication — set requirepass or bind to localhost"
+            message: "Redis accepts commands without authentication (INFO returned server info) — set requirepass or bind to localhost"
+        });
+    } else if resp.contains("-NOAUTH") {
+        // password required — reachable but authenticated, not an exposure
+    } else if resp.contains("-DENIED") {
+        findings.push(#{
+            severity: "info",
+            port: p.port,
+            message: "Redis in protected mode (INFO denied) — not exposed to anonymous commands, but port is reachable"
         });
     }
 }
