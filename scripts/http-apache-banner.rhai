@@ -6,7 +6,8 @@
 // @author: rustymap
 for p in host.ports {
     if p.state != "open" { continue; }
-    if p.port != 80 { continue; }
+    if p.port != 80 && p.port != 443 && p.port != 8080 && p.port != 8443
+        && p.port != 8000 && p.port != 8888 { continue; }
     let svc = p.service;
     if type_of(svc) != "map" { continue; }
     let s = "";
@@ -15,6 +16,6 @@ for p in host.ports {
     if type_of(svc.version) == "string" { s += svc.version.to_lower() + " "; }
     if s == "" { continue; }
     if s.contains("apache") {
-        findings.push(#{ severity: "info", port: 80, message: `Apache httpd: ${s.trim()}` });
+        findings.push(#{ severity: "info", port: p.port, message: `Apache httpd: ${s.trim()}` });
     }
 }
