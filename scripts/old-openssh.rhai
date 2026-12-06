@@ -21,11 +21,25 @@ for p in host.ports {
         || banner.contains("OpenSSH_9.3") || banner.contains("OpenSSH_9.4")
         || banner.contains("OpenSSH_9.5") || banner.contains("OpenSSH_9.6")
         || banner.contains("OpenSSH_9.7") {
-        findings.push(#{
-            severity: "critical",
-            port: 22,
-            message: `regreSSHion candidate (${banner}) — patch to OpenSSH 9.8+`
-        });
+        // Distro banners (Ubuntu-/Debian-/FreeBSD-) carry the upstream version
+        // even after the fix is backported, so the version alone is not proof
+        // of vulnerability — downgrade to medium. (RHEL/CentOS carry no suffix
+        // yet also backport; the full fix comes in 3.3.)
+        let has_distro = banner.contains("Ubuntu") || banner.contains("Debian")
+            || banner.contains("FreeBSD");
+        if has_distro {
+            findings.push(#{
+                severity: "medium",
+                port: 22,
+                message: `OpenSSH ${banner}: upstream version in the regreSSHion range (CVE-2024-6387), but the distro suffix suggests a possible backport — verify the vendor advisory`
+            });
+        } else {
+            findings.push(#{
+                severity: "critical",
+                port: 22,
+                message: `regreSSHion candidate (${banner}) — patch to OpenSSH 9.8+`
+            });
+        }
     }
     // Username enumeration era (≤7.6)
     else if banner.contains("OpenSSH_7.0") || banner.contains("OpenSSH_7.1")
