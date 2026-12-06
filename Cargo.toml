@@ -10,6 +10,14 @@ readme = "README.md"
 keywords = ["network", "scanner", "nmap", "security", "pentest"]
 categories = ["command-line-utilities", "network-programming"]
 
+# The repo is a Cargo workspace so `cargo xtask <cmd>` (dev tooling — e.g. the
+# scripting-refactor `script-audit`) builds as its own crate without touching
+# the main binary's dependency tree. resolver "2" matches the feature
+# resolution the edition-2021 root package already used standalone.
+[workspace]
+members = ["xtask"]
+resolver = "2"
+
 [[bin]]
 name = "rustymap"
 path = "src/main.rs"

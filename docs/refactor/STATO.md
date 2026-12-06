@@ -1,12 +1,12 @@
 # Stato del refactor scripting
 
-Versione corrente: v0.132.0 · Fase in corso: 0 · Branch previsto: `refactor/fase-0-baseline`
-Ultimo aggiornamento: 2026-12-06 — ricognizione (sez. 4) completata, nessuna modifica al codice.
+Versione corrente: v0.132.0 · Fase in corso: 0 · Branch: `refactor/fase-0-baseline`
+Ultimo aggiornamento: 2026-12-06 — 0.3 fatto: workspace + `cargo xtask script-audit`, metriche misurate (baseline `docs/refactor/metrics/0.132.0.json`), `SCHEMI.md` generato. Restano 0.4/0.5 (lab, utente) e 0.6.
 
 ## Avanzamento
 - [x] 0.1 Test compilazione + lint metadati (baseline a cricchetto) — `all_builtin_scripts_parse` esisteva già (verificato: fallisce col nome dello script su errore di sintassi); aggiunto `meta_lint_ratchet` + `tests/data/meta_lint_baseline.txt` (253 violazioni iniziali, tutte `description` < 20 char; 0 violazioni name/severity/category)
 - [x] 0.2 Statistiche di rete per script + flag `--script-stats` — thread-local col nome script (guard RAII) + contatori globali (http/tcp/byte/net_ms/tot_ms/err/to + per-porta), `record_net`/`record_total` nei 4 fn di rete, tabella a fine scansione. Test `script_stats_accounting`. JSON `script_stats` DIFFERITO a 1.7 (schema output). Misura reale su lab in 0.4.
-- [ ] 0.3 `cargo xtask script-audit` (ricalcolo metriche + SCHEMI.md) + workspace/xtask
+- [x] 0.3 `cargo xtask script-audit` + workspace/xtask — creato il workspace (`[workspace] members=["xtask"] resolver="2"` + `.cargo/config.toml` alias + crate `xtask/`, dep regex/serde/serde_json). Lo strumento analizza staticamente `scripts/*.rhai`, ricalcola tutte le metriche sez.2, classifica i 5 schemi, scrive tabella Markdown + `docs/refactor/metrics/0.132.0.json` (baseline ufficiale) + `docs/refactor/SCHEMI.md`. Modalità `--check` per CI (confronta con l'ultimo JSON, fallisce se una metrica peggiora — verificato in entrambe le direzioni). `clippy -D warnings` verde su xtask; `cargo check -p rustymap` invariato (0 warning) col workspace.
 - [ ] 0.4 Baseline sul lab (`--script-stats` + JSON) — richiede l'utente su Kali
 - [ ] 0.5 Corpus negativo (bersagli anti-falso-positivo) — richiede l'utente su Kali
 - [ ] 0.6 Correzioni immediate (redis-no-auth, old-openssh, http-grafana-login, banner porta-80)
@@ -24,12 +24,22 @@ Ultimo aggiornamento: 2026-12-06 — ricognizione (sez. 4) completata, nessuna m
 9. **Test & CI** — solo `.github/workflows/release.yml` (release, bloccata da billing). **Nessun workflow di test CI.** `clippy -D warnings` VERDE su rustymap/rustycap/rustyping (lib+bin) da v0.131.0; `--all-targets` da misurare → **baseline clippy**. **MSRV non dichiarata** (no `rust-version`), edition 2021. Test: ~762 unit nel bin; **0 test sugli script .rhai** (conferma sez. 2).
 10. **Lab** — `LAB_VALIDATION.md` è un **log di promozione tier**, non una guida "avvia-lab". Lab reale = /24 di casa + container Docker (MSF2 `172.17.0.2`, DVWA `172.17.0.3`) + Kali (`192.168.1.79`), **gestito a mano dall'utente**. → 0.4/0.5 e i fixture reali richiedono comandi da passare all'utente.
 
-## Metriche
-| Metrica | Stima (sez.2) | v0.132 misurata | Ultima misura |
-|---|---|---|---|
-| File `.rhai` | 607 | **607** (confermato: 607 `include_str!`) | — |
-| Test sugli script | 0 | **0** (confermato) | — |
-| Tutte le altre (porte fisse, ==302, duplicati, http/https-da-porta, @cve, descrizioni corte, …) | vedi sez.2 | **da misurare in 0.3** | — |
+## Metriche (misurate in 0.3 — baseline `docs/refactor/metrics/0.132.0.json`)
+| Metrica | Stima (sez.2) | v0.132 misurata |
+|---|---|---|
+| File `.rhai` | 607 | **607** ✓ |
+| Porte fisse (`port !=`/`==` N) | 592 | **598** |
+| http/https scelto dalla porta | 291 | **294** |
+| Controlli `== 302` | 219 | **219** ✓ |
+| Uso nome servizio (`.name` nel codice) | 1 | **0** (vedi Discrepanze) |
+| Coppie duplicate (sorgente esatto, no commenti/spazi) | 27 | **7** (14 file, 7 gruppi) |
+| "Dati-come-codice" (skeleton mascherato str+num) | 493/607 | **499** file in **9** gruppi |
+| `@description` < 20 char o assente | 257 | **253** (= baseline 0.1) |
+| `@cve` / `@references` | 7 / 9 | **7 / 9** ✓ |
+| `json_parse` / `http_post` / `args` | 0 / 0 / 0 | **0 / 0 / 0** ✓ |
+| Metadati mancanti (name/desc/cat/sev) | — | **0 / 0 / 0 / 0** |
+| Test sugli script | 0 | **0** ✓ |
+| Schemi A–E: http / udp / tcp / service-reasoner / port-state | "5 schemi, ~81%" | **320 / 3 / 14 / 185 / 85** = 607 (100%, 0 bespoke) |
 
 ## Decisioni
 - (2026-12-06) **D0 → ripiego.** Crate solo-binario; split `lib.rs` su 160 moduli è invasivo → test come `#[cfg(test)]` dentro i moduli (es. in fondo a `scripting.rs`, possono chiamare `build_engine` privato); per ciò che `xtask` deve eseguire a runtime, sottocomandi nascosti del binario. (Segue il documento.)
@@ -38,14 +48,20 @@ Ultimo aggiornamento: 2026-12-06 — ricognizione (sez. 4) completata, nessuna m
 - (2026-12-06) **Repo non fmt-clean.** `cargo fmt --check` segnala diff in molti file pre-esistenti (benches, adaptive_timing, apk_scan, …). NON eseguo un `cargo fmt` globale (fuori scope, inquinerebbe i commit del refactor): formatto solo i file che tocco (scripting.rs è gia' pulito). Un fmt globale + `cargo fmt --check` in CI è lavoro della Fase 5 (o un commit separato su tua richiesta).
 - (2026-12-06) **Baseline clippy `--all-targets` = 8 warning** (tutti pre-esistenti nei test-target; 0 in scripting.rs). Da formalizzare in 0.3; i miei commit non la devono superare.
 - (2026-12-06) **"fai tutte le fasi"** (utente): avanzo in autonomia fase per fase senza fermarmi ai gate, come consente la sez. 1.2; mi fermo solo alle condizioni dure della sez. 1.3 (lab, cancellazione .rhai [2.4], dep non in 3.6, cambi di risultato oltre il previsto, test pre-esistente rotto). Niente push/tag senza ok.
+- (2026-12-06) **Workspace (0.3).** Creato `[workspace] members=["xtask"] resolver="2"` nel `Cargo.toml` radice + `.cargo/config.toml` (alias `xtask = "run --package xtask --"`) + crate `xtask/` (dep `regex`/`serde`/`serde_json`, tutte già in albero → sez. 3.6 ok). `resolver="2"` riproduce la feature-resolution che il crate edition-2021 già usava da solo → nessun effetto sul binario principale (`cargo check -p rustymap` invariato, 0 warning). xtask non è mai spedito (bin di sviluppo).
+- (2026-12-06) **Duplicati: due definizioni.** (a) *Sorgente esatto* (senza commenti/spazi/metadati, NO mascheramento letterali) = **7 coppie / 14 file** — è la definizione letterale della sez. 0.3. (b) *Mascherato* (string/template/numeri → placeholder) = **499 file in 9 gruppi** ≈ la stima "493/607 dati-come-codice". La stima "27 coppie" usava un mascheramento parziale non riprodotto; i due numeri misurati (7 e 499) la delimitano. Il convertitore `sig-migrate` della Fase 2 lavorerà sui **gruppi mascherati**.
+- (2026-12-06) **5 schemi = classificazione per primitiva** (primo-match, partizione completa): `http-probe` / `udp-probe` / `tcp-probe` / `service-reasoner` / `port-state`. Copre 607/607 (0 bespoke). L'analisi originale aveva *contato* 5 schemi senza descriverli; `SCHEMI.md` ora li descrive (nome, struttura, riconoscitore, esempio, elenco file). Nota: il taglio "per primitiva" è più grossolano dei 9 skeleton mascherati — entrambe le viste sono nei dati.
 
 ## Discrepanze rispetto all'analisi
-- I numeri di sez. 2 sono **stime**: valgono solo dopo 0.3. Confermati finora per lettura: `Finding`/`ServiceInfo` senza `name`; `extra` non esposto; http_get crea un Client per chiamata; redirect seguiti di default; body 8192 char; `run_scripts` senza trace; 0 test script.
+- I numeri di sez. 2 erano **stime**: dalla 0.3 valgono i misurati (tabella Metriche sopra). Confermati per lettura: `Finding`/`ServiceInfo` senza `name`; `extra` non esposto; http_get crea un Client per chiamata; redirect seguiti di default; body 8192 char; `run_scripts` senza trace; 0 test script.
+- **`service_name_use` = 0 (stima 1).** Il riconoscitore cerca `.name` nel codice (escluse le righe `// @name:`). `ServiceInfo` non ha `name`, quindi nessuno script può usarlo: 0 è il valore corretto; la stima "1" era un conteggio spurio.
+- **Porte fisse 598 vs 592 e http/https 294 vs 291:** misure leggermente superiori alle stime (le stime erano su campione). Direzione invariata (≈tutti gli script hanno porte fisse).
+- **Coppie duplicate 7 vs 27:** vedi Decisioni → la 0.3 misura il *sorgente esatto* (7); il fenomeno "dati-come-codice" è catturato dalla metrica mascherata (499 file).
 
 ## Differenze di comportamento approvate
 (nessuna ancora — vedi `DIFFERENZE_ATTESE.md` quando esisterà)
 
 ## Problemi aperti / domande per Salvatore
-- OK a creare un **workspace** (`[workspace] members=["xtask"]` + `.cargo/config.toml`) in 0.3? (additivo, non tocca il crate principale)
-- OK a partire dal branch `refactor/fase-0-baseline` da `main`@v0.132.0?
-- Conferma che i passi lab (0.4/0.5) li lanci tu su Kali con i comandi che ti darò.
+- ~~Workspace in 0.3?~~ **FATTO** (green-light da "fai tutte le fasi"): additivo, `cargo check -p rustymap` invariato.
+- ~~Branch `refactor/fase-0-baseline` da `main`@v0.132.0?~~ **FATTO.**
+- **0.4/0.5 (lab):** li lanci tu su Kali con i comandi che ti darò (vedi avanzamento). Condizione dura sez. 1.3.

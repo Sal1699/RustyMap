@@ -1,0 +1,34 @@
+{
+  "version": "0.132.0",
+  "generated_by": "cargo xtask script-audit",
+  "total_scripts": 607,
+  "metrics": {
+    "fixed_ports": 598,
+    "scheme_by_port": 294,
+    "check_302": 219,
+    "service_name_use": 0,
+    "duplicate_groups": 7,
+    "duplicate_files": 14,
+    "duplicate_pairs": 7,
+    "duplicate_groups_masked": 9,
+    "duplicate_files_masked": 499,
+    "duplicate_pairs_masked": 33186,
+    "short_description": 253,
+    "missing_name": 0,
+    "missing_description": 0,
+    "missing_category": 0,
+    "missing_severity": 0,
+    "cve_use": 7,
+    "references_use": 9,
+    "json_parse_use": 0,
+    "http_post_use": 0,
+    "args_use": 0
+  },
+  "schemas": {
+    "http-probe": 320,
+    "port-state": 85,
+    "service-reasoner": 185,
+    "tcp-probe": 14,
+    "udp-probe": 3
+  }
+}

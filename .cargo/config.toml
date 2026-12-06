@@ -1,0 +1,5 @@
+# `cargo xtask <cmd>` runs the dev-tooling crate in ./xtask.
+# Current commands: `script-audit` (static metrics over scripts/*.rhai; see
+# docs/refactor/). Dev-only, never shipped with the release binaries.
+[alias]
+xtask = "run --package xtask --"
