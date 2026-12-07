@@ -460,6 +460,7 @@ fn extract_title(body: &str) -> String {
 }
 
 /// Outcome of an HTTP exchange, converted to the Rhai response map.
+#[derive(Clone)]
 struct HttpOutcome {
     status: i64,
     headers_string: String,
@@ -472,6 +473,7 @@ struct HttpOutcome {
     redirects: Array,
     final_url: String,
     elapsed_ms: i64,
+    from_cache: bool,
 }
 impl HttpOutcome {
     fn fail() -> Self {
@@ -487,6 +489,7 @@ impl HttpOutcome {
             redirects: Array::new(),
             final_url: String::new(),
             elapsed_ms: 0,
+            from_cache: false,
         }
     }
     fn into_map(self) -> Map {
@@ -502,7 +505,7 @@ impl HttpOutcome {
         m.insert("redirects".into(), Dynamic::from(self.redirects));
         m.insert("final_url".into(), Dynamic::from(self.final_url));
         m.insert("elapsed_ms".into(), Dynamic::from(self.elapsed_ms));
-        m.insert("from_cache".into(), Dynamic::from(false)); // set by 1.3b
+        m.insert("from_cache".into(), Dynamic::from(self.from_cache));
         m
     }
 }
@@ -536,10 +539,49 @@ fn headers_to_views(headers: &reqwest::header::HeaderMap) -> (String, Map, Strin
     (joined.clone(), map, joined)
 }
 
+// ── 1.3b per-scan HTTP cache with single-flight ──────────────────────────
+// Dedups safe requests (GET/HEAD/OPTIONS) so a URL hit by many scripts costs
+// one network request. Errors/timeouts are cached too (a dead port isn't
+// probed 200 times). Single-flight via a per-key OnceLock cell: concurrent
+// callers (once 1.6 parallelises) wait on one response. Memory is capped.
+type CacheCell = Arc<OnceLock<Arc<HttpOutcome>>>;
+struct CacheState {
+    cells: HashMap<String, CacheCell>,
+    bytes: usize,
+    cap: usize,
+}
+static HTTP_CACHE: once_cell::sync::Lazy<Mutex<CacheState>> = once_cell::sync::Lazy::new(|| {
+    Mutex::new(CacheState { cells: HashMap::new(), bytes: 0, cap: 256 * 1024 * 1024 })
+});
+
+/// Clear the HTTP cache (called at the start of each script phase). The
+/// per-host freeing the roadmap describes arrives with the host-major runner
+/// in 1.6; until then the cache lives for the phase, bounded by `cap`.
+pub fn http_cache_clear() {
+    if let Ok(mut st) = HTTP_CACHE.lock() {
+        st.cells.clear();
+        st.bytes = 0;
+    }
+}
+
+/// Exact cache key: method, URL, the script-set headers (sorted) and a digest
+/// of the body. Only safe methods are ever cached (see `http_exchange`).
+fn cache_key(method: &reqwest::Method, url: &str, headers: &[(String, String)], body: Option<&str>) -> String {
+    use sha2::Digest;
+    let mut hs: Vec<String> = headers.iter().map(|(k, v)| format!("{}:{v}", k.to_ascii_lowercase())).collect();
+    hs.sort();
+    let body_digest = body.map(|b| {
+        let mut h = sha2::Sha256::new();
+        h.update(b.as_bytes());
+        h.finalize().iter().map(|x| format!("{x:02x}")).collect::<String>()
+    });
+    format!("{method}\n{url}\n{}\n{}", hs.join("|"), body_digest.unwrap_or_default())
+}
+
 /// The core HTTP exchange: shared client, scope-checked, manual redirects
 /// (D1). `follow` follows up to 5 in-scope hops; an out-of-scope redirect is
 /// not followed and is recorded. Returns a `status: 0` outcome on any error.
-fn http_exchange(
+fn http_exchange_uncached(
     method: reqwest::Method,
     start_url: &str,
     extra_headers: &[(String, String)],
@@ -670,7 +712,68 @@ fn finish_response(
         redirects,
         final_url: final_url.to_string(),
         elapsed_ms: t0.elapsed().as_millis() as i64,
+        from_cache: false,
     }
+}
+
+/// Caching front for [`http_exchange_uncached`]. Safe methods (GET/HEAD/OPTIONS)
+/// are deduped per scan with single-flight; everything else goes straight
+/// through. POST is not cached (the read-only marker arrives with @safety in
+/// Fase 4). The `follow` flag is part of the behaviour, so it is folded into
+/// the key via the method line.
+fn http_exchange(
+    method: reqwest::Method,
+    start_url: &str,
+    extra_headers: &[(String, String)],
+    body: Option<&str>,
+    content_type: Option<&str>,
+    follow: bool,
+    timeout: Duration,
+) -> HttpOutcome {
+    let cacheable = matches!(method, reqwest::Method::GET | reqwest::Method::HEAD | reqwest::Method::OPTIONS);
+    if !cacheable {
+        return http_exchange_uncached(method, start_url, extra_headers, body, content_type, follow, timeout);
+    }
+    // Key includes the host under exam: scope_check depends on CUR_HOST, so a
+    // hostname URL must not share a cache entry across different target hosts.
+    let host_part = CUR_HOST.with(|c| *c.borrow()).map(|i| i.to_string()).unwrap_or_default();
+    let key = format!(
+        "{host_part}|{}{}",
+        if follow { "F:" } else { "N:" },
+        cache_key(&method, start_url, extra_headers, body)
+    );
+
+    // Under lock: take or insert the key's cell (unless the cache is full and
+    // the key is new), then release the lock before doing any network I/O.
+    let cell: Option<CacheCell> = {
+        match HTTP_CACHE.lock() {
+            Ok(mut st) => {
+                if !st.cells.contains_key(&key) && st.bytes >= st.cap {
+                    None // cache full: bypass, don't grow it
+                } else {
+                    Some(st.cells.entry(key.clone()).or_insert_with(|| Arc::new(OnceLock::new())).clone())
+                }
+            }
+            Err(_) => None,
+        }
+    };
+
+    let Some(cell) = cell else {
+        return http_exchange_uncached(method, start_url, extra_headers, body, content_type, follow, timeout);
+    };
+
+    let was_cached = cell.get().is_some();
+    let resp = cell.get_or_init(|| {
+        let outcome = http_exchange_uncached(method, start_url, extra_headers, body, content_type, follow, timeout);
+        // Account the body size once (this closure runs once per key).
+        if let Ok(mut st) = HTTP_CACHE.lock() {
+            st.bytes = st.bytes.saturating_add(outcome.body.len());
+        }
+        Arc::new(outcome)
+    });
+    let mut out = (**resp).clone();
+    out.from_cache = was_cached;
+    out
 }
 
 // ── favicon_hash (Shodan-compatible mmh3) ─────────────────────────────────
@@ -2115,6 +2218,7 @@ pub fn run_inline(
     }
     scope_init(hosts);
     http_cfg_from_args(script_args);
+    http_cache_clear();
     let engine = build_engine();
     let args_map: Map = script_args
         .iter()
@@ -2189,6 +2293,7 @@ pub fn run_scripts(
     }
     scope_init(hosts);
     http_cfg_from_args(script_args);
+    http_cache_clear();
 
     let engine = build_engine();
     let mut findings = Vec::new();
@@ -2518,6 +2623,11 @@ mod tests {
                 c.max_body = 256 * 1024;
                 c.follow_default = true;
             }
+            if let Ok(mut st) = HTTP_CACHE.lock() {
+                st.cells.clear();
+                st.bytes = 0;
+                st.cap = 256 * 1024 * 1024;
+            }
             CUR_HOST.with(|c| *c.borrow_mut() = None);
         }
     }
@@ -2545,25 +2655,29 @@ mod tests {
     }
 
     /// Spawn a loopback HTTP server. `route(path) -> raw response bytes`.
-    /// Returns (port, connection-count). One thread per connection, so
-    /// keep-alive reuse shows up as a connection count of 1.
-    fn serve<F>(route: F) -> (u16, Arc<AtomicUsize>)
+    /// Returns (port, connection-count, request-count). One thread per
+    /// connection, so keep-alive reuse shows up as a connection count of 1.
+    fn serve<F>(route: F) -> (u16, Arc<AtomicUsize>, Arc<AtomicUsize>)
     where
         F: Fn(&str) -> Vec<u8> + Send + Sync + 'static,
     {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let conns = Arc::new(AtomicUsize::new(0));
+        let reqs = Arc::new(AtomicUsize::new(0));
         let route = Arc::new(route);
         let conns_srv = conns.clone();
+        let reqs_srv = reqs.clone();
         std::thread::spawn(move || {
             for conn in listener.incoming() {
                 let Ok(mut sock) = conn else { continue };
                 conns_srv.fetch_add(1, Ordering::SeqCst);
                 let route = route.clone();
+                let reqs_c = reqs_srv.clone();
                 std::thread::spawn(move || {
                     sock.set_read_timeout(Some(Duration::from_secs(5))).ok();
                     while let Some(req) = read_http_request(&mut sock) {
+                        reqs_c.fetch_add(1, Ordering::SeqCst);
                         let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
                         if sock.write_all(&route(&path)).is_err() {
                             break;
@@ -2572,7 +2686,7 @@ mod tests {
                 });
             }
         });
-        (port, conns)
+        (port, conns, reqs)
     }
 
     fn resp(status_line: &str, extra: &[&str], body: &str) -> Vec<u8> {
@@ -2619,10 +2733,12 @@ mod tests {
     fn http_connection_is_reused() {
         let _g = NetTestGuard::new();
         CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
-        let (port, conns) = serve(|_p| resp("200 OK", &[], "ok"));
-        let base = format!("http://127.0.0.1:{port}/");
-        for _ in 0..2 {
-            let o = http_exchange(reqwest::Method::GET, &base, &[], None, None, true, Duration::from_secs(3));
+        let (port, conns, _reqs) = serve(|_p| resp("200 OK", &[], "ok"));
+        // Distinct paths so the 1.3b cache does not short-circuit the 2nd GET;
+        // reuse of the pooled connection shows up as a connection count of 1.
+        for path in ["/a", "/b"] {
+            let url = format!("http://127.0.0.1:{port}{path}");
+            let o = http_exchange(reqwest::Method::GET, &url, &[], None, None, true, Duration::from_secs(3));
             assert_eq!(o.status, 200, "both requests should succeed");
             assert_eq!(o.body, "ok");
         }
@@ -2634,7 +2750,7 @@ mod tests {
     fn redirect_internal_followed_external_blocked() {
         let _g = NetTestGuard::new();
         CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
-        let (port, _c) = serve(|path| match path {
+        let (port, _c, _r) = serve(|path| match path {
             "/r" => resp("302 Found", &["Location: /final"], ""),
             "/final" => resp("200 OK", &[], "final"),
             "/ext" => resp("302 Found", &["Location: http://127.0.0.2:9/x"], ""),
@@ -2662,7 +2778,7 @@ mod tests {
             c.max_body = 100;
         }
         let big = "A".repeat(1000);
-        let (port, _c) = serve(move |_p| {
+        let (port, _c, _r) = serve(move |_p| {
             resp("200 OK", &["X-Test: a", "X-Test: b", "Set-Cookie: s=1", "Set-Cookie: t=2"], &big)
         });
         let o = http_exchange(
@@ -2690,7 +2806,7 @@ mod tests {
         // the real 302 instead of the followed 200.
         let _g = NetTestGuard::new();
         CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
-        let (port, _c) = serve(|path| match path {
+        let (port, _c, _r) = serve(|path| match path {
             "/r" => resp("302 Found", &["Location: /final"], ""),
             "/final" => resp("200 OK", &[], "final"),
             _ => resp("404 Not Found", &[], ""),
@@ -2713,11 +2829,15 @@ mod tests {
     fn hostname_resolves_via_scope_table_only() {
         let _g = NetTestGuard::new();
         CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
-        let (port, _c) = serve(|_p| resp("200 OK", &[], "vhost"));
-        // Unknown hostname: denied before any DNS.
+        let (port, _c, _r) = serve(|_p| resp("200 OK", &[], "vhost"));
+        // testhost is in the perimeter (maps to the target IP); otherhost is not.
+        if let Ok(mut s) = SCOPE.write() {
+            s.table.insert("testhost".into(), "127.0.0.1".parse().unwrap());
+        }
+        // Unknown hostname: denied before any DNS (distinct URL => distinct key).
         let denied = http_exchange(
             reqwest::Method::GET,
-            &format!("http://testhost:{port}/x"),
+            &format!("http://otherhost:{port}/x"),
             &[],
             None,
             None,
@@ -2725,10 +2845,7 @@ mod tests {
             Duration::from_secs(3),
         );
         assert_eq!(denied.status, 0, "hostname not in scope is blocked");
-        // Add it to the table -> resolves to the target IP, request succeeds.
-        if let Ok(mut s) = SCOPE.write() {
-            s.table.insert("testhost".into(), "127.0.0.1".parse().unwrap());
-        }
+        // In-scope hostname resolves to the target IP (via the scope DNS resolver).
         let ok = http_exchange(
             reqwest::Method::GET,
             &format!("http://testhost:{port}/x"),
@@ -2769,7 +2886,7 @@ mod tests {
 
         // 1) direct /favicon.ico
         let fav1 = fav.to_string();
-        let (port, _c) = serve(move |path| match path {
+        let (port, _c, _r) = serve(move |path| match path {
             "/favicon.ico" => resp("200 OK", &[], &fav1),
             _ => resp("404 Not Found", &[], ""),
         });
@@ -2777,7 +2894,7 @@ mod tests {
 
         // 2) <link rel="icon"> fallback when /favicon.ico is missing
         let fav2 = fav.to_string();
-        let (port2, _c2) = serve(move |path| match path {
+        let (port2, _c2, _r2) = serve(move |path| match path {
             "/favicon.ico" => resp("404 Not Found", &[], ""),
             "/" => resp("200 OK", &[], r#"<html><head><link rel="icon" href="/static/f.ico"></head></html>"#),
             "/static/f.ico" => resp("200 OK", &[], &fav2),
@@ -2786,7 +2903,36 @@ mod tests {
         assert_eq!(favicon_hash_impl(&format!("http://127.0.0.1:{port2}")), expected);
 
         // No favicon anywhere -> 0.
-        let (port3, _c3) = serve(|_p| resp("404 Not Found", &[], ""));
+        let (port3, _c3, _r3) = serve(|_p| resp("404 Not Found", &[], ""));
         assert_eq!(favicon_hash_impl(&format!("http://127.0.0.1:{port3}")), 0);
+    }
+
+    #[test]
+    fn http_cache_dedups_safe_requests() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let (port, _c, reqs) = serve(|_p| resp("200 OK", &[], "x"));
+        let url = format!("http://127.0.0.1:{port}/same");
+        let a = http_exchange(reqwest::Method::GET, &url, &[], None, None, true, Duration::from_secs(3));
+        let b = http_exchange(reqwest::Method::GET, &url, &[], None, None, true, Duration::from_secs(3));
+        assert_eq!(a.status, 200);
+        assert_eq!(b.status, 200);
+        assert!(!a.from_cache, "first GET is a miss");
+        assert!(b.from_cache, "second GET is served from cache");
+        assert_eq!(reqs.load(Ordering::SeqCst), 1, "a repeated GET costs one network request");
+        // POST is never cached: both reach the network.
+        let purl = format!("http://127.0.0.1:{port}/p");
+        for _ in 0..2 {
+            let _ = http_exchange(
+                reqwest::Method::POST,
+                &purl,
+                &[],
+                Some("b"),
+                Some("text/plain"),
+                false,
+                Duration::from_secs(3),
+            );
+        }
+        assert_eq!(reqs.load(Ordering::SeqCst), 3, "1 GET + 2 uncached POST = 3 requests");
     }
 }

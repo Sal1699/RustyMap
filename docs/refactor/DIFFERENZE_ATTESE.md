@@ -79,3 +79,29 @@ come si verifica (unit-test locale e/o lab).
   è sempre stata pensata per un 200 reale, non per un 3xx seguito.
 - **Misura:** lab P3 (pos-grafana su 8080) deve passare da 0 finding a 1
   finding `http-grafana-login`. NEEDS-KALI.
+
+## Fase 1 — 1.3b (cache HTTP per-scansione + single-flight)
+
+### D1e — Richieste sicure deduplicate nella scansione
+- **Prima:** ogni `http_get`/`http_post` faceva una richiesta di rete; molti
+  script ripetevano `GET /` e la stessa pagina-controllo (~380/porta web, 0.4).
+- **Dopo:** le richieste **sicure** (GET/HEAD/OPTIONS) sono messe in cache per
+  scansione con single-flight (chiave = host-in-esame + metodo + URL + header
+  dello script + digest del body + flag follow). Una `GET /` ripetuta da N
+  script costa **una** richiesta; le altre leggono dalla cache (`from_cache=true`).
+  POST **non** è in cache (il marcatore read-only arriva con `@safety` in Fase 4).
+- **Motivo:** obiettivo misurabile 0.4 (ridurre le richieste per porta web).
+- **Compat:** due script che chiedono lo stesso URL ora ricevono la **stessa**
+  risposta (quella in cache). Per sonde di sola lettura (detection) è corretto
+  e deterministico. Nessuno script `safe` dipende dal ri-eseguire una GET per
+  vedere un cambiamento.
+- **Errori/timeout in cache:** anche uno `status:0` (porta morta, timeout,
+  rifiuto di perimetro) va in cache → una porta morta non viene interrogata
+  200 volte. In una scansione reale la tabella del perimetro è fissa per la
+  fase, quindi un rifiuto resta un rifiuto (la chiave include l'host in esame).
+- **Memoria:** tetto `cap` 256 MiB; oltre il tetto la cache smette di
+  memorizzare nuove chiavi (serve ancora quelle presenti). La liberazione
+  **per-host** (anziché a fine fase) arriva col runner host-major in 1.6.
+- **Misura:** unit-test `http_cache_dedups_safe_requests` (GET ripetuta = 1 sola
+  richiesta di rete; POST non deduplicata). Lab: `GET /` su una porta web deve
+  scendere a 1 richiesta. NEEDS-KALI.
