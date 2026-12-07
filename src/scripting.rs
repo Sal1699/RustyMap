@@ -286,6 +286,7 @@ struct HttpCfg {
     max_body: usize,
     follow_default: bool,
     connect_timeout: Duration,
+    soft404_threshold: f64,
 }
 impl Default for HttpCfg {
     fn default() -> Self {
@@ -294,6 +295,7 @@ impl Default for HttpCfg {
             max_body: 256 * 1024, // 256 KiB
             follow_default: true, // http_get keeps following redirects (D1 compat)
             connect_timeout: Duration::from_secs(10),
+            soft404_threshold: 0.9, // 1.4 body-similarity cutoff
         }
     }
 }
@@ -313,6 +315,11 @@ pub fn http_cfg_from_args(args: &[(String, String)]) {
                     }
                 }
                 "http.follow" => c.follow_default = !matches!(v.as_str(), "false" | "0" | "no"),
+                "http.soft404_threshold" => {
+                    if let Ok(t) = v.parse::<f64>() {
+                        c.soft404_threshold = t.clamp(0.0, 1.0);
+                    }
+                }
                 _ => {}
             }
         }
@@ -335,6 +342,9 @@ fn http_max_body() -> usize {
 }
 fn http_follow_default() -> bool {
     HTTP_CFG.read().map(|c| c.follow_default).unwrap_or(true)
+}
+fn soft404_threshold() -> f64 {
+    HTTP_CFG.read().map(|c| c.soft404_threshold).unwrap_or(0.9)
 }
 
 // ── Scope-bound DNS resolver ──────────────────────────────────────────────
@@ -562,6 +572,7 @@ pub fn http_cache_clear() {
         st.cells.clear();
         st.bytes = 0;
     }
+    soft404_clear();
 }
 
 /// Exact cache key: method, URL, the script-set headers (sorted) and a digest
@@ -774,6 +785,162 @@ fn http_exchange(
     let mut out = (**resp).clone();
     out.from_cache = was_cached;
     out
+}
+
+// ── 1.4 soft-404 baseline (one place, lazy, single-flight) ────────────────
+// A server that answers 200 to everything (or a custom "not found" page with
+// status 200) must not trigger path-based detections. Once per web port we
+// probe two random paths and record a reference {status, simhash}; a response
+// that matches the reference (or is a real 404/410) is `looks_like_404`.
+
+struct Soft404 {
+    status: i64,
+    simhash: u64,
+}
+/// Single-flight cell for one port's soft-404 reference (`None` = no response).
+type Soft404Cell = Arc<OnceLock<Option<Soft404>>>;
+static SOFT404: once_cell::sync::Lazy<Mutex<HashMap<String, Soft404Cell>>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(HashMap::new()));
+
+/// Clear the soft-404 baselines (called with the HTTP cache at phase start).
+fn soft404_clear() {
+    if let Ok(mut m) = SOFT404.lock() {
+        m.clear();
+    }
+}
+
+/// FNV-1a 64-bit of a token.
+fn fnv1a64(s: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// 64-bit simhash over whitespace tokens of `text`.
+fn simhash64(text: &str) -> u64 {
+    let mut v = [0i32; 64];
+    for tok in text.split_whitespace() {
+        let h = fnv1a64(tok);
+        for (i, cell) in v.iter_mut().enumerate() {
+            if (h >> i) & 1 == 1 {
+                *cell += 1;
+            } else {
+                *cell -= 1;
+            }
+        }
+    }
+    let mut out = 0u64;
+    for (i, &c) in v.iter().enumerate() {
+        if c > 0 {
+            out |= 1u64 << i;
+        }
+    }
+    out
+}
+
+fn simhash_similarity(a: u64, b: u64) -> f64 {
+    1.0 - ((a ^ b).count_ones() as f64 / 64.0)
+}
+
+/// Normalise a body for similarity: lowercase, drop the probed random token (a
+/// 404 page often echoes it), drop digit runs, collapse whitespace.
+fn normalize_body(body: &str, strip: Option<&str>) -> String {
+    let mut s = body.to_ascii_lowercase();
+    if let Some(tok) = strip {
+        s = s.replace(&tok.to_ascii_lowercase(), " ");
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut last_space = false;
+    for ch in s.chars() {
+        if ch.is_ascii_digit() {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !last_space {
+                out.push(' ');
+                last_space = true;
+            }
+        } else {
+            out.push(ch);
+            last_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+/// A process-unique, unlikely-to-exist path token.
+fn nx_token() -> String {
+    use std::sync::atomic::AtomicU64;
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("rustymap_nx_{t:x}{n:x}")
+}
+
+/// Build the soft-404 reference for a `scheme://host:port` base: probe two
+/// random paths (follow:false, then following redirects) and record the
+/// reference {status, simhash}. `None` if the port didn't respond.
+fn build_soft404(base: &str) -> Option<Soft404> {
+    let timeout = Duration::from_millis(3000);
+    for suffix in ["", ".php"] {
+        let tok = nx_token();
+        let url = format!("{base}/{tok}{suffix}");
+        // follow:false captures the raw server behaviour; if it redirects
+        // in-scope, a second follow:true pass lands on the handler page.
+        let mut r = http_exchange(reqwest::Method::GET, &url, &[], None, None, false, timeout);
+        if r.status == 0 {
+            continue;
+        }
+        if matches!(r.status, 301 | 302 | 303 | 307 | 308) {
+            r = http_exchange(reqwest::Method::GET, &url, &[], None, None, true, timeout);
+        }
+        let norm = normalize_body(&r.body, Some(&tok));
+        return Some(Soft404 { status: r.status, simhash: simhash64(&norm) });
+    }
+    None
+}
+
+/// `scheme://host:port` origin of a URL (no path).
+fn base_of_url(url: &str) -> Option<String> {
+    let (scheme, authority) = origin_of(url)?;
+    Some(format!("{scheme}://{authority}"))
+}
+
+/// looks_like_404(resp) — true if the response is a real 404/410, or matches
+/// the port's soft-404 reference (status + body similarity over threshold).
+fn looks_like_404_impl(resp: &Map, threshold: f64) -> bool {
+    let status = map_int(resp, "status").unwrap_or(0);
+    if status == 404 || status == 410 {
+        return true;
+    }
+    if status == 0 {
+        return false;
+    }
+    let base = match map_str(resp, "final_url").as_deref().and_then(base_of_url) {
+        Some(b) => b,
+        None => return false,
+    };
+    // Lazy, single-flight baseline per port (reuses the cache phase lifecycle).
+    let cell = {
+        match SOFT404.lock() {
+            Ok(mut m) => m.entry(base.clone()).or_insert_with(|| Arc::new(OnceLock::new())).clone(),
+            Err(_) => return false,
+        }
+    };
+    let baseline = cell.get_or_init(|| build_soft404(&base));
+    match baseline {
+        Some(bl) if bl.status == status => {
+            let body = map_str(resp, "body").unwrap_or_default();
+            simhash_similarity(simhash64(&normalize_body(&body, None)), bl.simhash) >= threshold
+        }
+        _ => false,
+    }
 }
 
 // ── favicon_hash (Shodan-compatible mmh3) ─────────────────────────────────
@@ -2126,6 +2293,11 @@ fn build_engine() -> Engine {
     engine.register_fn("port_is", |p: Map, list: &str| -> bool {
         map_int(&p, "port").map(|port| port_in_list(port, list)).unwrap_or(false)
     });
+    // 1.4: soft-404 check. True for a real 404/410 or a response matching the
+    // port's answers-to-everything baseline (built lazily, single-flight).
+    engine.register_fn("looks_like_404", |resp: Map| -> bool {
+        looks_like_404_impl(&resp, soft404_threshold())
+    });
     engine.register_fn("web_ports", |host: Map| -> Array {
         let mut out = Array::new();
         if let Some(ports) = host.get("ports").and_then(|d| d.clone().try_cast::<Array>()) {
@@ -2773,12 +2945,14 @@ mod tests {
             if let Ok(mut c) = HTTP_CFG.write() {
                 c.max_body = 256 * 1024;
                 c.follow_default = true;
+                c.soft404_threshold = 0.9;
             }
             if let Ok(mut st) = HTTP_CACHE.lock() {
                 st.cells.clear();
                 st.bytes = 0;
                 st.cap = 256 * 1024 * 1024;
             }
+            soft404_clear();
             CUR_HOST.with(|c| *c.borrow_mut() = None);
         }
     }
@@ -3163,5 +3337,68 @@ mod tests {
         let found: Array = engine.eval(script).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].clone().into_string().unwrap(), "http://10.0.0.9:8080");
+    }
+
+    // ── 1.4 soft-404 ─────────────────────────────────────────────────────
+    fn get_map(base: &str, path: &str) -> Map {
+        http_exchange(
+            reqwest::Method::GET,
+            &format!("{base}{path}"),
+            &[],
+            None,
+            None,
+            false,
+            Duration::from_secs(3),
+        )
+        .into_map()
+    }
+
+    #[test]
+    fn soft404_respond_to_everything_suppressed() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let (port, _c, _r) = serve(|_p| resp("200 OK", &[], "ok"));
+        let base = format!("http://127.0.0.1:{port}");
+        let r = get_map(&base, "/admin");
+        assert!(looks_like_404_impl(&r, 0.9), "answers-200-to-everything -> /admin looks like a 404");
+    }
+
+    #[test]
+    fn soft404_real_404_and_real_page() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let (port, _c, _r) = serve(|path| {
+            if path == "/known" {
+                resp("200 OK", &[], "<h1>Dashboard</h1> unique real content here with many distinct words")
+            } else {
+                resp("404 Not Found", &[], "nope")
+            }
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        assert!(looks_like_404_impl(&get_map(&base, "/admin"), 0.9), "real 404");
+        assert!(!looks_like_404_impl(&get_map(&base, "/known"), 0.9), "real 200 page (status != 404 baseline)");
+    }
+
+    #[test]
+    fn soft404_custom_page_matched_real_page_not() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let soft = "<html><body><h1>Oops</h1><p>The page you requested could not be found on this \
+                    web server. Please check the address and try again.</p><p>path: ";
+        let (port, _c, _r) = serve(move |path| {
+            if path == "/app" {
+                resp(
+                    "200 OK",
+                    &[],
+                    "Welcome to the realtime analytics dashboard with charts users sessions and revenue metrics",
+                )
+            } else {
+                // Custom "not found" page with status 200 that echoes the path.
+                resp("200 OK", &[], &format!("{soft}{path}</p></body></html>"))
+            }
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        assert!(looks_like_404_impl(&get_map(&base, "/admin-panel"), 0.9), "custom status-200 not-found page -> soft 404");
+        assert!(!looks_like_404_impl(&get_map(&base, "/app"), 0.9), "distinct real page is not a soft 404");
     }
 }

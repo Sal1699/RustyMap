@@ -129,6 +129,16 @@ come si verifica (unit-test locale e/o lab).
   `https_sets_http_name_and_ssl_tunnel`. Lab: HTTP su 8081 → name="http";
   HTTPS su 9443 → name="http"+tunnel="ssl"; SSH su 2222 → name="ssh". NEEDS-KALI.
 
+## Fase 1 — 1.4 (soft-404) — ADDITIVO
+
+Nessuna differenza sugli script esistenti: 1.4 aggiunge solo `looks_like_404(resp)`
++ `http.soft404_threshold`. Il baseline per-porta è costruito con richieste
+sicure (GET ai path random) che finiscono in cache (1.3b). Lo usano il motore di
+firme in Fase 2 e gli script migrati; nessuno script `safe` attuale lo chiama.
+Misura: unit-test (risponde-a-tutto, 404 reale, soft-404 custom). Sul lab, i
+controlli `not_baseline` dovranno sopprimere i FP sui server "rispondi-a-tutto"
+(N5/N6 del corpus 0.5). NEEDS-KALI quando la Fase 2 cabla `not_baseline`.
+
 ## Fase 1 — 1.2 (helper nativi + moduli) — ADDITIVO
 
 Nessuna differenza di comportamento sugli script esistenti: 1.2 aggiunge solo

@@ -556,7 +556,8 @@ pub fn print_guide() {
     line("--script-unsafe-scope Disattiva il perimetro degli script (PERICOLOSO:");
     line("                      possono contattare qualsiasi host, non solo il target)");
     line("  HTTP via --script-arg: http.follow=false (no redirect),");
-    line("  http.max_body=256k (limite body), http.useragent=UA");
+    line("  http.max_body=256k (limite body), http.useragent=UA,");
+    line("  http.soft404_threshold=0.9 (soglia similarita' soft-404)");
     line("--script-args-file F  Carica --script-arg da file (key=val per riga)");
     line("--append-output       Appendi ai file output invece di sovrascrivere");
     line("--max-retries N       Riprova porte filtered fino a N volte (connect)");
@@ -579,6 +580,7 @@ pub fn print_guide() {
     line("                       favicon_hash(host, port) -> i64 (Shodan mmh3)");
     line("                       web_ports(host) -> [p], base_url(p) (scheme dal servizio)");
     line("                       svc_text(p), has_service(p,name), port_is(p,\"80,443\")");
+    line("                       looks_like_404(resp) -> bool (baseline soft-404 per porta)");
     line("                       moduli: import \"rm/util\"|\"rm/http\"|\"rm/banner\" as m;");
     line("                       json_parse(s) -> map/array, to_json(value) -> str");
     line("                       hex_encode/decode, base64_encode/decode, url_encode/decode");
