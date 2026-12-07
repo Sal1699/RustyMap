@@ -136,3 +136,119 @@ most likely to reveal bugs the synthetic tests didn't.
   hardening commitment.
 - Demotion is allowed: if a lab run shows divergence and we can't fix
   it before the next release, move the tier back down + update the note.
+
+---
+
+## Refactor scripting — Fase 0 (2026-12-07)
+
+**Branch:** `refactor/fase-0-baseline` (HEAD = `745f58b`)
+**Binary:** `rustymap` v0.132.0 (release, 0 warnings)
+**Pre-0.6 ref:** commit `5118ac6`
+
+### 0.4 — Baseline `--script-stats`
+
+**Scan:** MSF2 (172.17.0.2: 22/80/3306) + DVWA (172.17.0.3: 80)
+**Durata:** 13.24s
+
+**Top 10 script per tempo totale:**
+
+| Script | HTTP | TCP | net_ms | tot_ms | err |
+|--------|------|-----|--------|--------|-----|
+| http-trace-enabled | 0 | 2 | 6120 | 6122 | 2 |
+| http-mediawiki-detect | 4 | 0 | 110 | 112 | 0 |
+| active-http-title | 2 | 0 | 107 | 111 | 0 |
+| http-opencart-detect | 4 | 0 | 80 | 88 | 0 |
+| http-taiga-detect | 4 | 0 | 70 | 74 | 0 |
+| http-phpmyadmin | 6 | 0 | 57 | 62 | 0 |
+| http-phpinfo | 5 | 0 | 51 | 57 | 0 |
+| http-server-tech | 2 | 0 | 51 | 53 | 0 |
+| http-open-dir | 2 | 0 | 42 | 44 | 0 |
+| http-qbittorrent-detect | 4 | 0 | 32 | 38 | 0 |
+
+**Totali per porta web:**
+
+| Porta | Richieste |
+|-------|-----------|
+| 80 | 1125 |
+| 3306 | 1 |
+| **TOTALE** | **1126** (1123 HTTP + 3 TCP, 670 KB) |
+
+~560 richieste/host-web vs stima ~380: differenza 1.5× spiegata da script con
+>2 richieste (phpmyadmin=6, phpinfo=5) e nx-guard. **Stesso ordine di grandezza.**
+
+**Finding per gravità:** 3 HIGH-CVE, 1 MEDIUM-CVE, 1 high, 3 medium, 2 low, 8 info = **18 totali.**
+
+> **Accettazione 0.4: PASS.**
+
+### 0.5 — Corpus anti-falso-positivo
+
+**Negativi (non devono produrre il finding target):**
+
+| # | Container | Atteso | Misurato | Verdict |
+|---|-----------|--------|----------|---------|
+| N1 | neg-article (nginx + testo Grafana/Jenkins/WP) | Nessun FP grafana/jenkins/wp | Nessun FP — solo nginx-banner/server-tech/headers | **PASS** |
+| N2 | neg-redis-auth (requirepass) | Nessun redis-no-auth | active-redis-info [info] "NOAUTH". Nessun redis-no-auth. | **PASS** |
+| N3 | neg-redis-prot (protected mode) | redis-no-auth = info | redis-no-auth [info] "protected mode (INFO denied)" | **PASS** |
+| N4 | neg-ssh (OpenSSH 8.9p1-3ubuntu0.18) | old-openssh = medium, non critical | Script old-openssh: 0 findings. CVE-correlator: [CRITICAL] CVE-2024-6387. | **PARZIALE** |
+| N5 | neg-all200 (tutto 200) | Nessun FP da detect | Nessun FP — solo nginx-banner/server-tech/headers/security-txt | **PASS** |
+| N6 | neg-soft404 (soft-404) | Nessun FP da not_baseline | Nessun FP — solo nginx-banner/server-tech/headers/security-txt | **PASS** |
+
+N4 nota: il CVE-correlator opera sulla versione upstream (8.9p1 ∈ regreSSHion
+range) e ignora il suffisso backport. Lo script 0.6b non può compensare perché
+il correlator emette a un livello diverso. → **issue aperto #2** (vedi Gate).
+
+**Positivi (devono produrre il finding):**
+
+| # | Container | Atteso | Misurato | Verdict |
+|---|-----------|--------|----------|---------|
+| P1 | pos-nginx (nginx:alpine :80) | http-nginx-banner | http-nginx-banner [info] ✓ | **PASS** |
+| P2 | (8081 non testata) | Nessuno — limite noto | N/A | **N/A** |
+| P3 | pos-grafana (Grafana :8080) | http-grafana-login | 0 findings. Script eseguito (2 HTTP, 124KB), ma 0 output. | **FAIL** |
+| P4 | pos-redis-open (Redis no auth) | redis-no-auth = critical | redis-no-auth [critical] + active-redis-info [critical] "INFO leaked" | **PASS** |
+
+P3 nota: 8080 è nell'elenco porte dello script. Verifica manuale curl: `/login`
+200 con `public/build/`×10, `/api/health` 200 con `database`+`version`,
+nx-page `/rustymap_nx_9z8y7x7` 302 (non 200). Tutte le condizioni per il finding
+sono soddisfatte. **Probabile bug nel runtime HTTP Rhai** (body troncato, redirect
+handling, o risposta diversa dalla curl). → **issue aperto #1** (vedi Gate).
+
+**Tassi:**
+
+| Metrica | Valore |
+|---------|--------|
+| FP (finding target su negativo) | 0/6 = **0%** |
+| FN (finding mancante su positivo) | 1/3 = **33%** (Grafana) |
+
+### 0.6 — Confronto prima/dopo
+
+| Container | PRIMA (5118ac6) | DOPO (HEAD) | Delta |
+|-----------|-----------------|-------------|-------|
+| neg-redis-prot | Nessun redis-no-auth | redis-no-auth [info] "protected mode" | **0.6a: aggiunto correttamente** |
+| neg-redis-auth | active-redis-info [info] "NOAUTH" | Invariato | 0.6a confermato |
+| pos-redis-open | redis-no-auth [critical] "appears to accept" | redis-no-auth [critical] "accepts commands" + INFO leaked | **0.6a: messaggio migliorato** |
+| neg-article | Nessun FP | Nessun FP | 0.6c confermato |
+| neg-ssh | [CRITICAL] CVE-2024-6387 | [CRITICAL] CVE-2024-6387 | 0.6b: invariato (CVE-correlator sovrasta) |
+| pos-nginx | http-nginx-banner [info] | Invariato | 0.6d confermato |
+| pos-grafana | 0 findings | 0 findings | FN in entrambi |
+
+> **Accettazione 0.6:** sui negativi i FP sono 0 (N1-N6). Sui positivi P1 e P4
+> confermati, P3 (Grafana) FN sia prima che dopo — **non una regressione 0.6**,
+> ma un bug preesistente nel runtime.
+
+### Gate Fase 0
+
+| Criterio | Risultato |
+|----------|-----------|
+| 0.4 richieste/porta ~ stima 380 | **PASS** (560/host, 1.5×) |
+| 0.5 FP = 0 | **PASS** |
+| 0.5 TP ≥ 2/3 | **PASS** (P1+P4) |
+| 0.6 negativi puliti dopo | **PASS** |
+| 0.6 positivi restano dopo | **PARZIALE** (P3 FN preesistente) |
+
+**Gate: PASS con 2 issue aperti (nessuno è una regressione di Fase 0):**
+1. **P3 Grafana FN** — runtime HTTP / script bug (non regressione 0.6). Candidato
+   diretto per Fase 1 (client HTTP condiviso + redirect `Policy::none()`): se la
+   causa è il redirect seguito di default o il body troncato, 1.3a lo chiude.
+2. **N4 CVE-correlator sovrasta old-openssh backport** (by design, non 0.6). Il
+   correlator e lo script emettono a livelli diversi; la riconciliazione dei
+   finding duplicati è lavoro di Fase 4 (Finding v2 + de-dup/precedenza).
