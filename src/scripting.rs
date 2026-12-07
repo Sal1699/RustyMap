@@ -869,6 +869,86 @@ fn favicon_hash_impl(base: &str) -> i64 {
     }
 }
 
+// ── 1.2 native helpers over the host/port maps (pure, no network) ─────────
+
+fn map_str(m: &Map, k: &str) -> Option<String> {
+    m.get(k).and_then(|d| d.clone().into_string().ok()).filter(|s| !s.is_empty())
+}
+fn map_submap(m: &Map, k: &str) -> Option<Map> {
+    m.get(k).and_then(|d| d.clone().try_cast::<Map>())
+}
+fn map_int(m: &Map, k: &str) -> Option<i64> {
+    m.get(k).and_then(|d| d.as_int().ok())
+}
+
+/// Reached over TLS? tunnel=ssl, name=https, or a cert is present.
+fn svc_is_tls(svc: &Map) -> bool {
+    map_str(svc, "tunnel").as_deref() == Some("ssl")
+        || map_str(svc, "name").as_deref() == Some("https")
+        || svc.contains_key("tls")
+}
+
+/// Web service? name in {http,https,http-proxy,http-alt,https-alt}.
+fn is_web_service(p: &Map) -> bool {
+    match map_submap(p, "service") {
+        Some(svc) => {
+            let name = map_str(&svc, "name").unwrap_or_default().to_ascii_lowercase();
+            matches!(name.as_str(), "http" | "https" | "http-proxy" | "http-alt" | "https-alt")
+        }
+        None => false,
+    }
+}
+
+/// base_url(p): scheme from the service (tunnel/TLS), not the port number;
+/// host is the hostname if present else the IP (IPv6 bracketed).
+fn base_url_of(p: &Map) -> String {
+    let port = map_int(p, "port").unwrap_or(0);
+    let scheme = match map_submap(p, "service") {
+        Some(svc) if svc_is_tls(&svc) => "https",
+        _ => "http",
+    };
+    let mut host = map_str(p, "hostname").or_else(|| map_str(p, "ip")).unwrap_or_default();
+    if host.contains(':') && !host.starts_with('[') {
+        host = format!("[{host}]"); // IPv6 literal
+    }
+    format!("{scheme}://{host}:{port}")
+}
+
+/// svc_text(p): lowercased product + version + extra + banner — the single
+/// searchable string hundreds of scripts build by hand.
+fn svc_text_of(p: &Map) -> String {
+    let svc = match map_submap(p, "service") {
+        Some(s) => s,
+        None => return String::new(),
+    };
+    let mut parts = Vec::new();
+    for k in ["product", "version", "extra", "banner"] {
+        if let Some(v) = map_str(&svc, k) {
+            parts.push(v);
+        }
+    }
+    parts.join(" ").to_ascii_lowercase()
+}
+
+/// port_is(p, "80,443,8000-8010") membership test.
+fn port_in_list(port: i64, list: &str) -> bool {
+    for part in list.split(',') {
+        let part = part.trim();
+        if let Some((a, b)) = part.split_once('-') {
+            if let (Ok(a), Ok(b)) = (a.trim().parse::<i64>(), b.trim().parse::<i64>()) {
+                if port >= a.min(b) && port <= a.max(b) {
+                    return true;
+                }
+            }
+        } else if let Ok(n) = part.parse::<i64>() {
+            if n == port {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn host_to_map(h: &HostResult) -> Map {
     let mut m = Map::new();
     m.insert("ip".into(), Dynamic::from(h.target.ip.to_string()));
@@ -888,6 +968,16 @@ fn host_to_map(h: &HostResult) -> Map {
             let mut pm = Map::new();
             pm.insert("port".into(), Dynamic::from(p.port as i64));
             pm.insert("state".into(), Dynamic::from(p.state.as_str().to_string()));
+            // 1.2: carry the host identity on each port so base_url(p) is
+            // self-contained (scheme from service, host from hostname-or-ip).
+            pm.insert("ip".into(), Dynamic::from(h.target.ip.to_string()));
+            pm.insert(
+                "hostname".into(),
+                match &h.target.hostname {
+                    Some(n) => Dynamic::from(n.clone()),
+                    None => Dynamic::UNIT,
+                },
+            );
             if let Some(svc) = &p.service {
                 let mut sm = Map::new();
                 sm.insert(
@@ -2023,6 +2113,53 @@ fn build_engine() -> Engine {
         favicon_hash_impl(&format!("{scheme}://{host}:{port}"))
     });
 
+    // 1.2 native helpers over the host/port maps (pure, no network). These let
+    // scripts stop hard-coding ports and http/https from the port number.
+    engine.register_fn("base_url", |p: Map| -> String { base_url_of(&p) });
+    engine.register_fn("svc_text", |p: Map| -> String { svc_text_of(&p) });
+    engine.register_fn("has_service", |p: Map, name: &str| -> bool {
+        map_submap(&p, "service")
+            .and_then(|s| map_str(&s, "name"))
+            .map(|n| n.eq_ignore_ascii_case(name))
+            .unwrap_or(false)
+    });
+    engine.register_fn("port_is", |p: Map, list: &str| -> bool {
+        map_int(&p, "port").map(|port| port_in_list(port, list)).unwrap_or(false)
+    });
+    engine.register_fn("web_ports", |host: Map| -> Array {
+        let mut out = Array::new();
+        if let Some(ports) = host.get("ports").and_then(|d| d.clone().try_cast::<Array>()) {
+            for pd in ports {
+                if let Some(pm) = pd.try_cast::<Map>() {
+                    if map_str(&pm, "state").as_deref() == Some("open") && is_web_service(&pm) {
+                        out.push(Dynamic::from(pm));
+                    }
+                }
+            }
+        }
+        out
+    });
+
+    // 1.2 shared Rhai modules (pure helpers). Loaded statically; scripts use
+    // `import "rm/util" as util;`. Anything that touches the network stays in
+    // the native functions above.
+    {
+        use rhai::module_resolvers::StaticModuleResolver;
+        let mut resolver = StaticModuleResolver::new();
+        for (name, src) in [
+            ("rm/util", include_str!("../scripts/modules/rm_util.rhai")),
+            ("rm/http", include_str!("../scripts/modules/rm_http.rhai")),
+            ("rm/banner", include_str!("../scripts/modules/rm_banner.rhai")),
+        ] {
+            if let Ok(ast) = engine.compile(src) {
+                if let Ok(module) = rhai::Module::eval_ast_as_new(Scope::new(), &ast, &engine) {
+                    resolver.insert(name, module);
+                }
+            }
+        }
+        engine.set_module_resolver(resolver);
+    }
+
     // Percent-encode / decode for building request parameters (improvement C).
     engine.register_fn("url_encode", |s: &str| -> String {
         let mut out = String::with_capacity(s.len());
@@ -2948,5 +3085,83 @@ mod tests {
             );
         }
         assert_eq!(reqs.load(Ordering::SeqCst), 3, "1 GET + 2 uncached POST = 3 requests");
+    }
+
+    // ── 1.2 native helpers + Rhai modules ────────────────────────────────
+    #[test]
+    fn native_map_helpers() {
+        let engine = build_engine();
+        // scheme from the service (tunnel), not the port number.
+        let u: String = engine
+            .eval(r#"base_url(#{ port: 8443, ip: "10.0.0.5", service: #{ name: "http", tunnel: "ssl" } })"#)
+            .unwrap();
+        assert_eq!(u, "https://10.0.0.5:8443");
+        // hostname preferred over ip; plain http.
+        let u2: String = engine
+            .eval(r#"base_url(#{ port: 8081, ip: "10.0.0.5", hostname: "web.lan", service: #{ name: "http" } })"#)
+            .unwrap();
+        assert_eq!(u2, "http://web.lan:8081");
+        // IPv6 literal bracketed; no service -> http default.
+        let u3: String = engine.eval(r#"base_url(#{ port: 80, ip: "::1" })"#).unwrap();
+        assert_eq!(u3, "http://[::1]:80");
+        // svc_text lowercases + concatenates product/version/extra/banner.
+        let t: String = engine
+            .eval(r#"svc_text(#{ service: #{ product: "Nginx", version: "1.25", banner: "Server: Nginx" } })"#)
+            .unwrap();
+        assert_eq!(t, "nginx 1.25 server: nginx");
+        // has_service case-insensitive.
+        assert!(engine.eval::<bool>(r#"has_service(#{ service: #{ name: "HTTP" } }, "http")"#).unwrap());
+        assert!(!engine.eval::<bool>(r#"has_service(#{ service: #{ name: "ssh" } }, "http")"#).unwrap());
+        // port_is list + range.
+        assert!(engine.eval::<bool>(r#"port_is(#{ port: 8080 }, "80,443,8000-8100")"#).unwrap());
+        assert!(!engine.eval::<bool>(r#"port_is(#{ port: 22 }, "80,443")"#).unwrap());
+        // web_ports: only open web services (80 + 8443; not ssh, not closed).
+        let n: i64 = engine
+            .eval(
+                r#"web_ports(#{ ports: [
+                    #{ port: 80, state: "open", service: #{ name: "http" } },
+                    #{ port: 22, state: "open", service: #{ name: "ssh" } },
+                    #{ port: 8443, state: "open", service: #{ name: "http", tunnel: "ssl" } },
+                    #{ port: 8080, state: "closed", service: #{ name: "http" } },
+                ] }).len()"#,
+            )
+            .unwrap();
+        assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn rhai_modules_importable() {
+        let engine = build_engine();
+        assert!(engine.eval::<bool>(r#"import "rm/util" as u; u::contains_any("hello world", ["x","world"])"#).unwrap());
+        assert!(!engine.eval::<bool>(r#"import "rm/util" as u; u::contains_all("abc", ["a","z"])"#).unwrap());
+        assert!(engine.eval::<bool>(r#"import "rm/http" as h; h::ok(#{ status: 204, body: "", redirects: [] })"#).unwrap());
+        assert!(engine.eval::<bool>(r#"import "rm/http" as h; h::body_has(#{ status: 200, body: "Grafana", redirects: [] }, "grafana")"#).unwrap());
+        assert_eq!(engine.eval::<String>(r#"import "rm/banner" as b; b::lc("HeLLo")"#).unwrap(), "hello");
+        assert_eq!(engine.eval::<String>(r#"import "rm/banner" as b; b::first_line("SSH-2.0-X\r\nmore")"#).unwrap(), "SSH-2.0-X");
+    }
+
+    #[test]
+    fn example_script_using_helpers() {
+        // Detection-style script written with the 1.2 helpers (web_ports +
+        // base_url + svc_text + port_is + an imported module) over a synthetic
+        // host: finds the one open web server, by service not by port number.
+        let engine = build_engine();
+        let script = r#"
+            import "rm/util" as util;
+            let host = #{ ports: [
+                #{ port: 8080, state: "open", ip: "10.0.0.9", service: #{ name: "http", product: "nginx" } },
+                #{ port: 22, state: "open", ip: "10.0.0.9", service: #{ name: "ssh", product: "OpenSSH" } },
+            ] };
+            let found = [];
+            for p in web_ports(host) {
+                if util::contains_any(svc_text(p), ["nginx","apache"]) && port_is(p, "80,443,8000-9000") {
+                    found.push(base_url(p));
+                }
+            }
+            found
+        "#;
+        let found: Array = engine.eval(script).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].clone().into_string().unwrap(), "http://10.0.0.9:8080");
     }
 }

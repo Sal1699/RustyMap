@@ -128,3 +128,13 @@ come si verifica (unit-test locale e/o lab).
 - **Misura:** unit-test `service_name_from_banner_product_and_port` +
   `https_sets_http_name_and_ssl_tunnel`. Lab: HTTP su 8081 → name="http";
   HTTPS su 9443 → name="http"+tunnel="ssl"; SSH su 2222 → name="ssh". NEEDS-KALI.
+
+## Fase 1 — 1.2 (helper nativi + moduli) — ADDITIVO
+
+Nessuna differenza di comportamento sugli script esistenti: 1.2 aggiunge solo
+nuove funzioni native (`web_ports`, `base_url`, `svc_text`, `has_service`,
+`port_is`) e un risolutore di moduli statici (`rm/util`, `rm/http`, `rm/banner`),
+più `p.ip`/`p.hostname` su ogni porta. Gli script che non li usano non cambiano.
+Il valore (schema http/https dal servizio e non dalla porta, fine delle porte
+fisse) si realizza quando gli script migrano in Fase 2; l'uso corretto è
+dimostrato dal test `example_script_using_helpers`.

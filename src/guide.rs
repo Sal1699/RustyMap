@@ -577,6 +577,9 @@ pub fn print_guide() {
     line("                       http_post(url, body, content_type, timeout_ms) -> {..}");
     line("                       http_request(#{method,url,headers,body,follow,timeout_ms})");
     line("                       favicon_hash(host, port) -> i64 (Shodan mmh3)");
+    line("                       web_ports(host) -> [p], base_url(p) (scheme dal servizio)");
+    line("                       svc_text(p), has_service(p,name), port_is(p,\"80,443\")");
+    line("                       moduli: import \"rm/util\"|\"rm/http\"|\"rm/banner\" as m;");
     line("                       json_parse(s) -> map/array, to_json(value) -> str");
     line("                       hex_encode/decode, base64_encode/decode, url_encode/decode");
     line("                       md5, md4, sha1, sha256, sha512, crc32(s) -> hex");
