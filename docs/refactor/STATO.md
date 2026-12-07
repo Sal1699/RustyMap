@@ -1,7 +1,7 @@
 # Stato del refactor scripting
 
-Versione corrente: v0.132.0 · Fase in corso: 1 · Branch: `refactor/fase-0-baseline`
-Ultimo aggiornamento: 2026-12-07 — **Fase 0 COMPLETA + GATE CHIUSO (PASS).** Lab Kali eseguito dall'utente (0.4 baseline + 0.5 corpus + 0.6 before/after), risultati in [`../../LAB_VALIDATION.md`](../../LAB_VALIDATION.md) sez. "Refactor scripting — Fase 0". **Gate PASS** (FP=0/6, TP=2/3) con **2 issue aperti non-regressivi**: (#1) P3 Grafana FN = bug runtime HTTP → candidato Fase 1.3a; (#2) N4 CVE-correlator sovrasta il backport di old-openssh → riconciliazione finding = Fase 4. Procedo in **Fase 1** (motore) come da "fai tutte le fasi".
+Versione corrente: v0.132.0 (bump a v0.134 al gate) · Fase 1 CODICE COMPLETO → **GATE FASE 1 APERTO** (attende conferma utente + lab) · Branch: `refactor/fase-1-engine`
+Ultimo aggiornamento: 2026-12-07 — **Fase 1 (motore) CODICE COMPLETO: 7/7 sotto-parti** (1.3a transport/perimetro + fix P3, 1.3b cache, 1.1 nome-servizio/tunnel, 1.2 helper+moduli, 1.4 soft-404, 1.7 Finding v2 [a+b; 1.7c CPE/CVE auto-link→Fase 4], 1.6 runner unico/parallelo/timeout/isolamento). 11 commit su `refactor/fase-1-engine`, suite **843 verde** (789 rustymap+30+20+4), clippy -D warnings verde, 0 regressioni. **Nessun push** (serve ok utente). **Gate Fase 1 = NEEDS-KALI**: richieste/porta prima-dopo, tempi/speedup, diff risultati (spiegate in `DIFFERENZE_ATTESE.md`), nuovi flag. **Fase 0 COMPLETA + GATE CHIUSO (PASS)** (lab Kali in `../../LAB_VALIDATION.md`; 2 issue non-regressivi: P3 chiuso in 1.3a; N4 CVE-correlator→Fase 4).
 
 ## Avanzamento
 - [x] 0.1 Test compilazione + lint metadati (baseline a cricchetto) — `all_builtin_scripts_parse` esisteva già (verificato: fallisce col nome dello script su errore di sintassi); aggiunto `meta_lint_ratchet` + `tests/data/meta_lint_baseline.txt` (253 violazioni iniziali, tutte `description` < 20 char; 0 violazioni name/severity/category)
