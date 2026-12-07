@@ -9,7 +9,11 @@ for p in host.ports {
     if p.port != 80 && p.port != 443 && p.port != 8080 && p.port != 8443 && p.port != 8000 && p.port != 8888 { continue; }
     let scheme = if p.port == 443 || p.port == 8443 { "https" } else { "http" };
     let base = `${scheme}://${host.ip}:${p.port}`;
-    let nx = http_get(`${base}/rustymap_nx_9z8y7x7`, 2500);
+    // nx-guard: probe a nonsense path WITHOUT following redirects (1.3a). A real
+    // Grafana 302-redirects unknown paths to /login; following it would land on
+    // the 200 login page (which contains "grafana") and wrongly trip the
+    // answers-200-to-everything guard below, hiding the real Grafana (lab P3).
+    let nx = http_request(#{ url: `${base}/rustymap_nx_9z8y7x7`, follow: false, timeout_ms: 2500 });
     let nx200 = type_of(nx.body) == "string" && nx.status == 200;
     let nxlo = if type_of(nx.body) == "string" { nx.body.to_lower() } else { "" };
     let resp = http_get(`${base}/login`, 3000);
