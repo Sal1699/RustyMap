@@ -555,6 +555,8 @@ pub fn print_guide() {
     line("                      (richieste/byte/tempo, totali per porta)");
     line("--script-unsafe-scope Disattiva il perimetro degli script (PERICOLOSO:");
     line("                      possono contattare qualsiasi host, non solo il target)");
+    line("--script-timeout N    Timeout per-script in secondi (default 30)");
+    line("--script-concurrency N Script in parallelo (0=auto min(CPU*4,32), 1=seq)");
     line("  HTTP via --script-arg: http.follow=false (no redirect),");
     line("  http.max_body=256k (limite body), http.useragent=UA,");
     line("  http.soft404_threshold=0.9 (soglia similarita' soft-404)");

@@ -169,6 +169,31 @@ controlli `not_baseline` dovranno sopprimere i FP sui server "rispondi-a-tutto"
   dati host; il rename di `schema` è l'unico cambio di nome campo. NEEDS-KALI:
   verificare che `-oJ` resti jq-parseable e che `script_findings` compaia.
 
+## Fase 1 — 1.6 (esecuzione)
+
+### D1l — Ordine dei finding ora deterministico (ordinato)
+- **Prima:** i finding erano in ordine di inserimento script-major (script1 tutti
+  gli host, poi script2…).
+- **Dopo:** con l'esecuzione parallela l'ordine di inserimento non è
+  deterministico, quindi i finding vengono **ordinati** per `(host, port, title,
+  script)` prima della dedup. Il **set** di finding è invariato; cambia solo
+  l'ordine (ora stabile → diff più pulito). Il diff lab usa `jq -S` (ordine-
+  indipendente) → nessun impatto sull'accettazione 3.1.
+- **Motivo:** 1.6 parallelismo + determinismo.
+
+### D1m — Timeout per-script reale (default 30s)
+- **Prima:** `set_max_operations` limitava la CPU ma non l'attesa di rete (uno
+  script con 6 porte × 2 richieste × 3s poteva bloccarsi ~36s).
+- **Dopo:** `--script-timeout` (30s) impone una deadline wall-clock: `on_progress`
+  termina gli script CPU-bound oltre la deadline, e le chiamate di rete clampano
+  il timeout al tempo residuo. Uno script terminato lascia una voce `timeout`
+  nel trace/stats, nessun panico. Normalmente nessuno script sfora 30s (il più
+  lento in 0.4 era 6.1s) → nessun cambiamento atteso sugli script reali.
+- **Isolamento:** un errore o un panico in uno script non ferma gli altri.
+- **Misura:** unit-test (timeout, isolamento, parallelo==sequenziale). Lab: fase
+  script più veloce della baseline 0.4 (quante volte) + nessuno script oltre
+  deadline+1s. NEEDS-KALI.
+
 ## Fase 1 — 1.2 (helper nativi + moduli) — ADDITIVO
 
 Nessuna differenza di comportamento sugli script esistenti: 1.2 aggiunge solo

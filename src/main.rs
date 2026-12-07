@@ -468,6 +468,10 @@ async fn run(mut args: Cli) -> Result<()> {
     log::set_level(debug_level);
     // --script-trace: emit JSON Lines per script-host execution.
     scripting::set_trace(args.script_trace);
+    // --script-timeout / --script-concurrency: per-script wall-clock bound +
+    // parallel-runner pool size (1.6).
+    scripting::set_script_timeout_secs(args.script_timeout);
+    scripting::set_script_concurrency(args.script_concurrency);
     // --script-unsafe-scope: disable the script perimeter (warn loudly).
     scripting::set_unsafe_scope(args.script_unsafe_scope);
     if args.script_unsafe_scope {

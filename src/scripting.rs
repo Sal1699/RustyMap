@@ -168,6 +168,7 @@ impl ScriptGuard {
     fn enter(name: &str, host: Option<IpAddr>) -> Self {
         CUR_SCRIPT.with(|c| *c.borrow_mut() = Some(name.to_string()));
         CUR_HOST.with(|c| *c.borrow_mut() = host);
+        CUR_DEADLINE.with(|c| c.set(Some(Instant::now() + script_timeout())));
         ScriptGuard
     }
 }
@@ -175,6 +176,7 @@ impl Drop for ScriptGuard {
     fn drop(&mut self) {
         CUR_SCRIPT.with(|c| *c.borrow_mut() = None);
         CUR_HOST.with(|c| *c.borrow_mut() = None);
+        CUR_DEADLINE.with(|c| c.set(None));
     }
 }
 
@@ -714,6 +716,7 @@ fn http_exchange_uncached(
         None => return HttpOutcome::fail(),
     };
     let max_body = http_max_body();
+    let timeout = clamp_to_deadline(timeout); // 1.6: never exceed the script deadline
     let deadline = Instant::now() + timeout;
     let mut url = start_url.to_string();
     let mut redirects = Array::new();
@@ -2014,8 +2017,51 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 static SCRIPT_TRACE: AtomicBool = AtomicBool::new(false);
+
+// ── 1.6 per-script wall-clock timeout + parallelism config ────────────────
+static SCRIPT_TIMEOUT_MS: AtomicU64 = AtomicU64::new(30_000); // --script-timeout, default 30s
+static SCRIPT_CONCURRENCY: AtomicUsize = AtomicUsize::new(0); // 0 = auto; --script-concurrency
+
+/// `--script-timeout` in seconds (0 → keep default 30s). Real wall-clock bound.
+pub fn set_script_timeout_secs(s: u64) {
+    if s > 0 {
+        SCRIPT_TIMEOUT_MS.store(s.saturating_mul(1000), Ordering::Relaxed);
+    }
+}
+/// `--script-concurrency` (0 → auto = min(cpus*4, 32)).
+pub fn set_script_concurrency(n: usize) {
+    SCRIPT_CONCURRENCY.store(n, Ordering::Relaxed);
+}
+fn script_timeout() -> Duration {
+    Duration::from_millis(SCRIPT_TIMEOUT_MS.load(Ordering::Relaxed).max(1))
+}
+fn script_concurrency() -> usize {
+    let n = SCRIPT_CONCURRENCY.load(Ordering::Relaxed);
+    if n > 0 {
+        return n;
+    }
+    let cpus = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(4);
+    (cpus * 4).clamp(1, 32)
+}
+
+thread_local! {
+    /// Wall-clock deadline for the current script (set by ScriptGuard).
+    static CUR_DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Clamp a requested network timeout into the time left before the current
+/// script's deadline (so one script can't exceed `--script-timeout`).
+fn clamp_to_deadline(requested: Duration) -> Duration {
+    CUR_DEADLINE.with(|c| match c.get() {
+        Some(dl) => {
+            let rem = dl.saturating_duration_since(Instant::now());
+            requested.min(rem).max(Duration::from_millis(1))
+        }
+        None => requested,
+    })
+}
 
 pub fn set_trace(on: bool) {
     SCRIPT_TRACE.store(on, Ordering::Relaxed);
@@ -2128,11 +2174,20 @@ fn build_engine() -> Engine {
     engine.set_max_operations(5_000_000);
     engine.set_max_string_size(1 << 20); // 1 MiB
     engine.set_max_array_size(100_000);
+    // 1.6: real wall-clock timeout. on_progress fires periodically while a
+    // script runs; past the per-script deadline (thread-local, set by the
+    // runner) it terminates the script. Network calls additionally clamp their
+    // own timeout to the time left, so an I/O-blocked script is bounded too.
+    engine.on_progress(|_ops| {
+        let expired = CUR_DEADLINE.with(|c| matches!(c.get(), Some(dl) if Instant::now() >= dl));
+        expired.then_some(Dynamic::UNIT)
+    });
 
     // tcp_send(host, port, payload_string, timeout_ms) -> reply_string
     // Truncates the reply to 8 KiB. Returns "" on any failure.
     engine.register_fn("tcp_send", |host: &str, port: i64, payload: &str, timeout_ms: i64| -> String {
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let timeout = clamp_to_deadline(timeout);
         let port = port.clamp(1, 65535) as u16;
         let t0 = Instant::now();
         if let Err(e) = scope_check(host) {
@@ -2178,6 +2233,7 @@ fn build_engine() -> Engine {
     // Truncates the reply to 8 KiB. Returns "" on any failure.
     engine.register_fn("udp_send", |host: &str, port: i64, payload: &str, timeout_ms: i64| -> String {
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let timeout = clamp_to_deadline(timeout);
         let port = port.clamp(1, 65535) as u16;
         let t0 = Instant::now();
         if let Err(e) = scope_check(host) {
@@ -2328,6 +2384,7 @@ fn build_engine() -> Engine {
     // go through the shared client + scope_check.
     engine.register_fn("http_get", |url: &str, timeout_ms: i64| -> Map {
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let timeout = clamp_to_deadline(timeout);
         http_exchange(reqwest::Method::GET, url, &[], None, None, http_follow_default(), timeout).into_map()
     });
 
@@ -2338,6 +2395,7 @@ fn build_engine() -> Engine {
         "http_post",
         |url: &str, body: &str, content_type: &str, timeout_ms: i64| -> Map {
             let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let timeout = clamp_to_deadline(timeout);
             let ct = if content_type.is_empty() { None } else { Some(content_type) };
             http_exchange(reqwest::Method::POST, url, &[], Some(body), ct, http_follow_default(), timeout).into_map()
         },
@@ -2365,6 +2423,7 @@ fn build_engine() -> Engine {
         let follow = req.get("follow").and_then(|d| d.as_bool().ok()).unwrap_or_else(http_follow_default);
         let timeout_ms = req.get("timeout_ms").and_then(|d| d.as_int().ok()).unwrap_or(10_000);
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let timeout = clamp_to_deadline(timeout);
         let body = get_str(&req, "body");
         let content_type = get_str(&req, "content_type");
         let mut headers: Vec<(String, String)> = Vec::new();
@@ -2566,6 +2625,7 @@ fn build_engine() -> Engine {
                 None => return String::new(),
             };
             let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let timeout = clamp_to_deadline(timeout);
             let port = port.clamp(1, 65535) as u16;
             let addr = match (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) {
                 Some(a) => a,
@@ -2595,6 +2655,7 @@ fn build_engine() -> Engine {
                 None => return String::new(),
             };
             let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let timeout = clamp_to_deadline(timeout);
             let port = port.clamp(1, 65535) as u16;
             let addr = match (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) {
                 Some(a) => a,
@@ -2639,8 +2700,62 @@ fn hex_to_bytes(s: &str) -> Option<Vec<u8>> {
 }
 
 /// Run a list of (name, source) scripts against a host set.
-pub fn run_inline(
-    scripts: &[(&str, &str)],
+/// Run one (script, host): binds the per-exec thread-locals (name/host/deadline
+/// via ScriptGuard), runs with panic isolation and the wall-clock timeout, and
+/// returns the findings (not yet deduped). A runtime error, a timeout, or a
+/// native panic is logged + traced and never stops the other tasks (1.6).
+fn run_one(engine: &Engine, ast: &rhai::AST, name: &str, h: &HostResult, args_map: &Map) -> Vec<Finding> {
+    let host_map = host_to_map(h);
+    let mut scope = Scope::new();
+    scope.push_dynamic("host", Dynamic::from(host_map));
+    scope.push_dynamic("args", Dynamic::from(args_map.clone()));
+    scope.push_dynamic("findings", Dynamic::from(Array::new()));
+    let host_s = h.target.ip.to_string();
+    let _guard = ScriptGuard::enter(name, Some(h.target.ip));
+    let run_t0 = Instant::now();
+    trace_event(name, &host_s, "start", "");
+    let run_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        engine.run_ast_with_scope(&mut scope, ast)
+    }));
+    record_total(name, run_t0.elapsed());
+    let mut out = Vec::new();
+    match run_res {
+        Ok(Ok(())) => {
+            let mut emitted = 0usize;
+            if let Some(arr) = scope.get_value::<Array>("findings") {
+                for v in arr {
+                    if let Some(m) = v.try_cast::<Map>() {
+                        out.push(finding_from_map(&m, name, h.target.ip, h.target.hostname.clone()));
+                        emitted += 1;
+                    }
+                }
+            }
+            trace_event(name, &host_s, "done", &format!("{emitted} finding(s)"));
+        }
+        Ok(Err(e)) => {
+            let status = if matches!(*e, rhai::EvalAltResult::ErrorTerminated(..)) {
+                "timeout"
+            } else {
+                "runtime_error"
+            };
+            eprintln!("[script {} host {}] {}: {}", name, h.target.ip, status, e);
+            trace_event(name, &host_s, status, &e.to_string());
+        }
+        Err(_) => {
+            eprintln!("[script {} host {}] panic isolated", name, h.target.ip);
+            trace_event(name, &host_s, "panic", "native panic isolated");
+        }
+    }
+    out
+}
+
+/// The single script runner (1.6). Compiles each script once (shared `Arc<AST>`)
+/// and runs every (script, host) across a bounded thread pool
+/// (`--script-concurrency`, default min(cpus*4, 32)), with the trace always on.
+/// Findings are sorted deterministically then deduped, so the result does not
+/// depend on thread timing.
+fn run_all(
+    scripts: Vec<(String, String)>,
     hosts: &[HostResult],
     script_args: &[(String, String)],
 ) -> Vec<Finding> {
@@ -2655,120 +2770,87 @@ pub fn run_inline(
         .iter()
         .map(|(k, v)| (k.clone().into(), Dynamic::from(v.clone())))
         .collect();
-    let mut findings = Vec::new();
 
-    for (name, src) in scripts {
-        let ast = match engine.compile(*src) {
-            Ok(a) => a,
+    // Compile each script once; the AST is shared across worker threads.
+    let compiled: Vec<(String, Arc<rhai::AST>)> = scripts
+        .iter()
+        .filter_map(|(name, src)| match engine.compile(src.as_str()) {
+            Ok(a) => Some((name.clone(), Arc::new(a))),
             Err(e) => {
                 eprintln!("[script {}] parse error: {}", name, e);
                 trace_event(name, "-", "parse_error", &e.to_string());
-                continue;
+                None
             }
-        };
-        for h in hosts {
-            if !h.up {
-                continue;
-            }
-            let host_map = host_to_map(h);
-            let mut scope = Scope::new();
-            scope.push_dynamic("host", Dynamic::from(host_map));
-            scope.push_dynamic("args", Dynamic::from(args_map.clone()));
-            scope.push_dynamic("findings", Dynamic::from(Array::new()));
-            let host_s = h.target.ip.to_string();
-            let _guard = ScriptGuard::enter(name, Some(h.target.ip));
-            let run_t0 = Instant::now();
-            trace_event(name, &host_s, "start", "");
-            let run_res = engine.run_ast_with_scope(&mut scope, &ast);
-            record_total(name, run_t0.elapsed());
-            if let Err(e) = run_res {
-                eprintln!("[script {} host {}] runtime error: {}", name, h.target.ip, e);
-                trace_event(name, &host_s, "runtime_error", &e.to_string());
-                continue;
-            }
-            let mut emitted = 0usize;
-            if let Some(arr) = scope.get_value::<Array>("findings") {
-                for v in arr {
-                    if let Some(m) = v.try_cast::<Map>() {
-                        findings.push(finding_from_map(&m, name, h.target.ip, h.target.hostname.clone()));
-                        emitted += 1;
+        })
+        .collect();
+    let up_hosts: Vec<&HostResult> = hosts.iter().filter(|h| h.up).collect();
+    if compiled.is_empty() || up_hosts.is_empty() {
+        return Vec::new();
+    }
+
+    // Flat (script, host) task list drained by a bounded pool of worker threads.
+    let tasks: Vec<(usize, usize)> =
+        (0..compiled.len()).flat_map(|si| (0..up_hosts.len()).map(move |hi| (si, hi))).collect();
+    let concurrency = script_concurrency().clamp(1, tasks.len());
+    let next = AtomicUsize::new(0);
+    let out: Mutex<Vec<Finding>> = Mutex::new(Vec::new());
+
+    std::thread::scope(|s| {
+        for _ in 0..concurrency {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= tasks.len() {
+                    break;
+                }
+                let (si, hi) = tasks[i];
+                let (name, ast) = &compiled[si];
+                let fs = run_one(&engine, ast, name, up_hosts[hi], &args_map);
+                if !fs.is_empty() {
+                    if let Ok(mut g) = out.lock() {
+                        g.extend(fs);
                     }
                 }
-            }
-            trace_event(name, &host_s, "done", &format!("{} finding(s)", emitted));
+            });
         }
-    }
+    });
+
+    let mut findings = out.into_inner().unwrap_or_default();
+    // Deterministic order regardless of thread timing: sort, then dedup.
+    findings.sort_by(|a, b| {
+        a.host
+            .cmp(&b.host)
+            .then(a.port.cmp(&b.port))
+            .then_with(|| a.title.cmp(&b.title))
+            .then_with(|| a.script.cmp(&b.script))
+    });
     dedup_findings(findings)
 }
 
+/// Run the built-in scripts (compat wrapper over the unified runner).
+pub fn run_inline(
+    scripts: &[(&str, &str)],
+    hosts: &[HostResult],
+    script_args: &[(String, String)],
+) -> Vec<Finding> {
+    let owned: Vec<(String, String)> =
+        scripts.iter().map(|(n, s)| (n.to_string(), s.to_string())).collect();
+    run_all(owned, hosts, script_args)
+}
+
+/// Run user scripts from a path (compat wrapper over the unified runner).
 pub fn run_scripts(
     scripts_path: &str,
     hosts: &[HostResult],
     script_args: &[(String, String)],
 ) -> Result<Vec<Finding>> {
-    let path = Path::new(scripts_path);
-    let scripts = discover_scripts(path)?;
-    if scripts.is_empty() {
-        return Ok(vec![]);
+    let paths = discover_scripts(Path::new(scripts_path))?;
+    let mut scripts: Vec<(String, String)> = Vec::new();
+    for p in &paths {
+        let src = fs::read_to_string(p).with_context(|| format!("read {:?}", p))?;
+        let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("script").to_string();
+        scripts.push((name, src));
     }
-    scope_init(hosts);
-    http_cfg_from_args(script_args);
-    http_cache_clear();
-
-    let engine = build_engine();
-    let mut findings = Vec::new();
-    let args_map: Map = script_args
-        .iter()
-        .map(|(k, v)| (k.clone().into(), Dynamic::from(v.clone())))
-        .collect();
-
-    for script_path in &scripts {
-        let src = fs::read_to_string(script_path)
-            .with_context(|| format!("read {:?}", script_path))?;
-        let script_name = script_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("script")
-            .to_string();
-
-        let ast = match engine.compile(&src) {
-            Ok(a) => a,
-            Err(e) => {
-                eprintln!("[script {}] parse error: {}", script_name, e);
-                continue;
-            }
-        };
-
-        for h in hosts {
-            if !h.up {
-                continue;
-            }
-            let host_map = host_to_map(h);
-            let mut scope = Scope::new();
-            scope.push_dynamic("host", Dynamic::from(host_map));
-            scope.push_dynamic("args", Dynamic::from(args_map.clone()));
-            scope.push_dynamic("findings", Dynamic::from(Array::new()));
-
-            let _guard = ScriptGuard::enter(&script_name, Some(h.target.ip));
-            let run_t0 = Instant::now();
-            let run_res = engine.run_ast_with_scope(&mut scope, &ast);
-            record_total(&script_name, run_t0.elapsed());
-            if let Err(e) = run_res {
-                eprintln!("[script {} host {}] runtime error: {}", script_name, h.target.ip, e);
-                continue;
-            }
-
-            if let Some(arr) = scope.get_value::<Array>("findings") {
-                for v in arr {
-                    if let Some(m) = v.try_cast::<Map>() {
-                        findings.push(finding_from_map(&m, &script_name, h.target.ip, h.target.hostname.clone()));
-                    }
-                }
-            }
-        }
-    }
-
-    Ok(dedup_findings(findings))
+    Ok(run_all(scripts, hosts, script_args))
 }
 
 /// Mask secrets in finding evidence (1.7 redact): keep the key and the first
@@ -3161,7 +3243,10 @@ mod tests {
                 st.cap = 256 * 1024 * 1024;
             }
             soft404_clear();
+            SCRIPT_TIMEOUT_MS.store(30_000, Ordering::Relaxed);
+            SCRIPT_CONCURRENCY.store(0, Ordering::Relaxed);
             CUR_HOST.with(|c| *c.borrow_mut() = None);
+            CUR_DEADLINE.with(|c| c.set(None));
         }
     }
     impl Drop for NetTestGuard {
@@ -3688,5 +3773,75 @@ mod tests {
             finding_from_map(&m, "x", ip, None)
         };
         assert_eq!(dedup_findings(vec![a, b]).len(), 2);
+    }
+
+    // ── 1.6 execution: single runner, timeout, isolation, parallelism ─────
+    fn mk_host(ip: [u8; 4]) -> HostResult {
+        use crate::scanner::{PortResult, PortState};
+        use crate::target::Target;
+        HostResult {
+            target: Target { ip: std::net::IpAddr::V4(ip.into()), hostname: None, zone: None },
+            up: true,
+            ports: vec![PortResult {
+                port: 80,
+                state: PortState::Open,
+                rtt: Duration::from_millis(1),
+                service: None,
+            }],
+            elapsed: Duration::from_millis(1),
+            os: None,
+            device: None,
+            mac: None,
+        }
+    }
+
+    #[test]
+    fn parallel_matches_sequential() {
+        let _g = NetTestGuard::new();
+        let hosts = vec![mk_host([10, 0, 0, 1]), mk_host([10, 0, 0, 2]), mk_host([10, 0, 0, 3])];
+        let scripts = vec![
+            ("s-a".to_string(), r#"findings.push(#{severity:"info", message:host.ip, port:80});"#.to_string()),
+            ("s-b".to_string(), r#"findings.push(#{severity:"low", message:"b", port:80});"#.to_string()),
+        ];
+        set_script_concurrency(1);
+        let seq = run_all(scripts.clone(), &hosts, &[]);
+        set_script_concurrency(8);
+        let par = run_all(scripts.clone(), &hosts, &[]);
+        assert_eq!(seq.len(), 6, "2 scripts x 3 hosts");
+        assert_eq!(seq.len(), par.len());
+        let key = |f: &Finding| (f.host.to_string(), f.port, f.title.clone(), f.message.clone());
+        let ks: Vec<_> = seq.iter().map(key).collect();
+        let kp: Vec<_> = par.iter().map(key).collect();
+        assert_eq!(ks, kp, "parallel result is identical (deterministic sort) to sequential");
+    }
+
+    #[test]
+    fn script_timeout_aborts_runaway() {
+        let _g = NetTestGuard::new();
+        set_script_timeout_secs(1);
+        let hosts = vec![mk_host([10, 0, 0, 1])];
+        let scripts = vec![(
+            "slow".to_string(),
+            r#"let i = 0; while i < 200 { sleep_ms(100); i += 1; } findings.push(#{severity:"info", message:"done", port:80});"#.to_string(),
+        )];
+        let t0 = Instant::now();
+        let out = run_all(scripts, &hosts, &[]);
+        let elapsed = t0.elapsed();
+        assert!(out.is_empty(), "runaway script terminated before pushing a finding");
+        assert!(elapsed < Duration::from_secs(5), "terminated near the 1s deadline (took {elapsed:?})");
+    }
+
+    #[test]
+    fn isolation_error_doesnt_stop_others() {
+        let _g = NetTestGuard::new();
+        set_script_concurrency(1); // deterministic
+        let hosts = vec![mk_host([10, 0, 0, 1])];
+        let scripts = vec![
+            ("bad".to_string(), r#"throw "boom";"#.to_string()),
+            ("good".to_string(), r#"findings.push(#{severity:"info", message:"ok", port:80});"#.to_string()),
+        ];
+        let out = run_all(scripts, &hosts, &[]);
+        assert_eq!(out.len(), 1, "the erroring script does not stop the good one");
+        assert_eq!(out[0].title, "good");
     }
 }

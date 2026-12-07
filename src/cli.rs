@@ -578,6 +578,15 @@ pub struct Cli {
     #[arg(long = "script-unsafe-scope")]
     pub script_unsafe_scope: bool,
 
+    /// Per-script wall-clock timeout in seconds (default 30). A script that
+    /// exceeds it is terminated; the rest keep running.
+    #[arg(long = "script-timeout", default_value_t = 30)]
+    pub script_timeout: u64,
+
+    /// Max scripts running at once (0 = auto: min(CPUs*4, 32)). 1 = sequential.
+    #[arg(long = "script-concurrency", default_value_t = 0)]
+    pub script_concurrency: usize,
+
     /// Append to output files instead of overwriting
     #[arg(long = "append-output")]
     pub append_output: bool,
