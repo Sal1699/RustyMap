@@ -2392,7 +2392,7 @@ async fn run(mut args: Cli) -> Result<()> {
             output::write_grepable(p, &hosts)?;
         }
         if let Some(p) = &args.output_json {
-            let json = json_out::to_json_string(&hosts, &scan_type_str, started_at, elapsed)?;
+            let json = json_out::to_json_string(&hosts, &scan_type_str, started_at, elapsed, &[])?;
             json_out::write_json(p, &json)?;
         }
         if let Some(p) = &args.output_jsonl {
@@ -3554,6 +3554,8 @@ async fn run(mut args: Cli) -> Result<()> {
     // slower than nmap and surfaced ports outside `-p` (v0.81 A1 residual +
     // bug #1/#4). `--force-scripts` overrides. Also skip on broad sweeps.
     const SCRIPT_SWEEP_LIMIT: usize = 8;
+    // 1.7b: collect script findings so -oJ can carry them (schema_version 2).
+    let mut script_findings: Vec<scripting::Finding> = Vec::new();
     let script_host_count = sorted.len();
     let script_sweep = script_host_count > SCRIPT_SWEEP_LIMIT && !args.force_scripts;
     // Triage = default scan (no explicit scan-type) OR depth requested.
@@ -3582,6 +3584,7 @@ async fn run(mut args: Cli) -> Result<()> {
             audit.event("scripts_builtin_run", json!({ "count": f.len() }));
             exit::note_findings(true);
         }
+        script_findings.extend(f);
     } else if !args.no_builtin_scripts && args.script_path.is_none() && script_sweep && !stdout_sink {
         println!(
             "[scripts] {} hosts up — built-in scripts skipped on sweeps (opt-in at scale). \
@@ -3605,6 +3608,7 @@ async fn run(mut args: Cli) -> Result<()> {
                 }
                 audit.event("scripts_run", json!({ "count": f.len() }));
                 exit::note_findings(!f.is_empty());
+                script_findings.extend(f);
             }
             Ok(Err(e)) => eprintln!("[!] script error: {}", e),
             Err(e) => eprintln!("[!] script task panicked: {}", e),
@@ -3672,7 +3676,7 @@ async fn run(mut args: Cli) -> Result<()> {
         output::write_grepable(p, &sorted)?;
     }
     if let Some(p) = &args.output_json {
-        let json = json_out::to_json_string(&sorted, &scan_type_str, started_at, elapsed)?;
+        let json = json_out::to_json_string(&sorted, &scan_type_str, started_at, elapsed, &script_findings)?;
         json_out::write_json(p, &json)?;
     }
     if let Some(p) = &args.output_jsonl {

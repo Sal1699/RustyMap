@@ -79,13 +79,15 @@ struct JsonHost {
 struct JsonReport<'a> {
     tool: &'a str,
     version: &'a str,
-    schema: u32,
+    schema_version: u32,
     started_at: String,
     elapsed_secs: f64,
     scan_type: &'a str,
     hosts_total: usize,
     hosts_up: usize,
     hosts: Vec<JsonHost>,
+    /// Script findings (Finding v2). Empty when no scripts ran. (1.7b)
+    script_findings: &'a [crate::scripting::Finding],
 }
 
 /// Map one scan result to its JSON shape (shared by the full report and the
@@ -174,6 +176,7 @@ pub fn to_json_string(
     scan_type: &str,
     started_at: chrono::DateTime<chrono::Local>,
     elapsed_secs: f64,
+    script_findings: &[crate::scripting::Finding],
 ) -> Result<String> {
     let up = hosts.iter().filter(|h| h.up).count();
     let mapped: Vec<JsonHost> = hosts.iter().map(host_to_json).collect();
@@ -181,13 +184,14 @@ pub fn to_json_string(
     let report = JsonReport {
         tool: "rustymap",
         version: env!("CARGO_PKG_VERSION"),
-        schema: 1,
+        schema_version: 2,
         started_at: started_at.to_rfc3339(),
         elapsed_secs,
         scan_type,
         hosts_total: hosts.len(),
         hosts_up: up,
         hosts: mapped,
+        script_findings,
     };
 
     Ok(serde_json::to_string_pretty(&report)?)
@@ -237,6 +241,7 @@ mod tests {
             "Connect",
             chrono::Local::now(),
             0.1,
+            &[],
         )
         .unwrap();
         assert!(json.contains("\"ports\": ["), "missing ports array");
@@ -306,9 +311,43 @@ mod tests {
     fn json_output_serializes_multi_host_ports() {
         let h1 = host_with_ports([10, 0, 0, 1], vec![80]);
         let h2 = host_with_ports([10, 0, 0, 2], vec![443, 22]);
-        let json = to_json_string(&[h1, h2], "Connect", chrono::Local::now(), 0.1).unwrap();
+        let json = to_json_string(&[h1, h2], "Connect", chrono::Local::now(), 0.1, &[]).unwrap();
         assert!(json.contains("\"port\": 80"));
         assert!(json.contains("\"port\": 443"));
         assert!(json.contains("\"port\": 22"));
+    }
+
+    #[test]
+    fn json_carries_schema_version_2_and_script_findings() {
+        use crate::scripting::{Confidence, Finding, Kind, Severity};
+        let f = Finding {
+            script: "redis-no-auth".into(),
+            host: "10.0.0.5".parse().unwrap(),
+            hostname: None,
+            port: Some(6379),
+            severity: Severity::Critical,
+            confidence: Confidence::Firm,
+            kind: Kind::Vuln,
+            title: "redis-no-auth".into(),
+            message: "Redis accepts commands without auth".into(),
+            evidence: None,
+            product: None,
+            version: None,
+            cpe: None,
+            cves: vec![],
+            url: None,
+            remediation: None,
+            scripts: vec!["redis-no-auth".into()],
+        };
+        let json = to_json_string(&[], "Connect", chrono::Local::now(), 0.1, std::slice::from_ref(&f)).unwrap();
+        assert!(json.contains("\"schema_version\": 2"), "schema_version missing: {json}");
+        assert!(json.contains("\"script_findings\": ["), "script_findings array missing");
+        assert!(json.contains("\"severity\": \"critical\""), "lowercase enum severity");
+        assert!(json.contains("\"kind\": \"vuln\""));
+        assert!(json.contains("\"title\": \"redis-no-auth\""));
+        // valid JSON overall
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["schema_version"], 2);
+        assert_eq!(v["script_findings"][0]["port"], 6379);
     }
 }
