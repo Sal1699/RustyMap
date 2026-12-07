@@ -673,6 +673,99 @@ fn finish_response(
     }
 }
 
+// ── favicon_hash (Shodan-compatible mmh3) ─────────────────────────────────
+
+/// Binary-safe GET through the shared client + perimeter. No redirect follow
+/// (Policy::none), body capped at 256 KiB. Used for favicon bytes.
+fn fetch_bytes(url: &str, timeout: Duration) -> Option<Vec<u8>> {
+    let client = http_client()?;
+    let host = url_host(url)?;
+    if scope_check(&host).is_err() {
+        trace_scope_denied(url, "favicon");
+        return None;
+    }
+    let rec_port = url_port(url);
+    let t0 = Instant::now();
+    let resp = client.get(url).timeout(timeout).send().ok()?;
+    if !resp.status().is_success() {
+        record_net(true, rec_port, 0, t0.elapsed(), false, false);
+        return None;
+    }
+    let mut buf = Vec::new();
+    {
+        use std::io::Read as _;
+        let mut limited = resp.take(256 * 1024);
+        limited.read_to_end(&mut buf).ok()?;
+    }
+    record_net(true, rec_port, buf.len() as u64, t0.elapsed(), false, false);
+    Some(buf)
+}
+
+/// Base64 with a newline every 76 chars and a trailing newline — exactly like
+/// Python's `base64.encodebytes` (what Shodan hashes). Empty input -> empty.
+fn base64_encodebytes(data: &[u8]) -> Vec<u8> {
+    use base64::Engine as _;
+    let enc = base64::engine::general_purpose::STANDARD.encode(data);
+    let mut out = String::with_capacity(enc.len() + enc.len() / 76 + 1);
+    for chunk in enc.as_bytes().chunks(76) {
+        out.push_str(std::str::from_utf8(chunk).unwrap_or(""));
+        out.push('\n');
+    }
+    out.into_bytes()
+}
+
+/// MurmurHash3 x86_32 (seed 0) of `data`, as a signed i32 — matches Python's
+/// `mmh3.hash` (e.g. `mmh3.hash("foo") == -156908512`).
+fn mmh3_i32(data: &[u8]) -> i32 {
+    let mut cur = std::io::Cursor::new(data);
+    murmur3::murmur3_32(&mut cur, 0).map(|h| h as i32).unwrap_or(0)
+}
+
+/// scheme + authority of a URL (for same-origin checks).
+fn origin_of(url: &str) -> Option<(String, String)> {
+    let scheme = url.split("://").next()?.to_string();
+    let rest = url.split("://").nth(1)?;
+    let authority = rest.split(['/', '?', '#']).next()?.to_string();
+    Some((scheme, authority))
+}
+
+/// The `href` of the first `<link rel="...icon...">` in an HTML page.
+fn find_icon_href(html: &str) -> Option<String> {
+    let link_re = regex::Regex::new(r#"(?is)<link\b[^>]*>"#).ok()?;
+    let href_re = regex::Regex::new(r#"(?is)href\s*=\s*["']([^"']+)["']"#).ok()?;
+    for m in link_re.find_iter(html) {
+        let tag = m.as_str();
+        let low = tag.to_ascii_lowercase();
+        if low.contains("rel=") && low.contains("icon") {
+            if let Some(c) = href_re.captures(tag) {
+                return c.get(1).map(|x| x.as_str().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Shodan-style favicon hash of a host:port web service. Tries `/favicon.ico`,
+/// then the `<link rel="icon">` on `/` (same origin only). Returns 0 if none.
+fn favicon_hash_impl(base: &str) -> i64 {
+    let timeout = Duration::from_millis(4000);
+    let bytes = fetch_bytes(&format!("{base}/favicon.ico"), timeout)
+        .filter(|b| !b.is_empty())
+        .or_else(|| {
+            let root = http_exchange(reqwest::Method::GET, &format!("{base}/"), &[], None, None, true, timeout);
+            let href = find_icon_href(&root.body)?;
+            let url = join_url(&format!("{base}/"), &href)?;
+            if origin_of(base) != origin_of(&url) {
+                return None;
+            }
+            fetch_bytes(&url, timeout).filter(|b| !b.is_empty())
+        });
+    match bytes {
+        Some(b) => mmh3_i32(&base64_encodebytes(&b)) as i64,
+        None => 0,
+    }
+}
+
 fn host_to_map(h: &HostResult) -> Map {
     let mut m = Map::new();
     m.insert("ip".into(), Dynamic::from(h.target.ip.to_string()));
@@ -1803,6 +1896,16 @@ fn build_engine() -> Engine {
         http_exchange(method, &url, &headers, body.as_deref(), content_type.as_deref(), follow, timeout).into_map()
     });
 
+    // favicon_hash(host, port) -> i64 (Shodan-compatible mmh3 of the base64-
+    // encoded favicon bytes). 0 if no favicon. Scope-checked; scheme from port
+    // for now (uses tunnel once 1.1 lands). http(s)://host:port/favicon.ico,
+    // falling back to the <link rel="icon"> on / (same origin).
+    engine.register_fn("favicon_hash", |host: &str, port: i64| -> i64 {
+        let port = port.clamp(1, 65535) as u16;
+        let scheme = if port == 443 || port == 8443 { "https" } else { "http" };
+        favicon_hash_impl(&format!("{scheme}://{host}:{port}"))
+    });
+
     // Percent-encode / decode for building request parameters (improvement C).
     engine.register_fn("url_encode", |s: &str| -> String {
         let mut out = String::with_capacity(s.len());
@@ -2637,5 +2740,53 @@ mod tests {
         );
         assert_eq!(ok.status, 200);
         assert_eq!(ok.body, "vhost");
+    }
+
+    #[test]
+    fn mmh3_and_base64_encodebytes_match_python() {
+        // Authoritative: Python mmh3.hash("foo") == -156908512 (seed 0, signed).
+        assert_eq!(mmh3_i32(b"foo"), -156908512);
+        assert_eq!(mmh3_i32(b""), 0);
+        // base64.encodebytes: newline every 76 chars + trailing newline.
+        assert_eq!(base64_encodebytes(b"a"), b"YQ==\n");
+        assert_eq!(base64_encodebytes(b"hi"), b"aGk=\n");
+        assert_eq!(base64_encodebytes(b""), b""); // empty -> empty (Python parity)
+        // 57 raw bytes -> exactly 76 base64 chars -> one line + one newline.
+        let n57 = base64_encodebytes(&vec![b'x'; 57]);
+        assert_eq!(n57.iter().filter(|&&c| c == b'\n').count(), 1);
+        // 58 raw bytes -> 80 base64 chars -> two lines (76 + 4) + two newlines.
+        let n58 = base64_encodebytes(&vec![b'x'; 58]);
+        assert_eq!(n58.iter().filter(|&&c| c == b'\n').count(), 2);
+    }
+
+    #[test]
+    fn favicon_hash_direct_and_link_fallback() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let fav = "FAVICON-BYTES-RUSTYMAP";
+        let expected = mmh3_i32(&base64_encodebytes(fav.as_bytes())) as i64;
+        assert_ne!(expected, 0);
+
+        // 1) direct /favicon.ico
+        let fav1 = fav.to_string();
+        let (port, _c) = serve(move |path| match path {
+            "/favicon.ico" => resp("200 OK", &[], &fav1),
+            _ => resp("404 Not Found", &[], ""),
+        });
+        assert_eq!(favicon_hash_impl(&format!("http://127.0.0.1:{port}")), expected);
+
+        // 2) <link rel="icon"> fallback when /favicon.ico is missing
+        let fav2 = fav.to_string();
+        let (port2, _c2) = serve(move |path| match path {
+            "/favicon.ico" => resp("404 Not Found", &[], ""),
+            "/" => resp("200 OK", &[], r#"<html><head><link rel="icon" href="/static/f.ico"></head></html>"#),
+            "/static/f.ico" => resp("200 OK", &[], &fav2),
+            _ => resp("404 Not Found", &[], ""),
+        });
+        assert_eq!(favicon_hash_impl(&format!("http://127.0.0.1:{port2}")), expected);
+
+        // No favicon anywhere -> 0.
+        let (port3, _c3) = serve(|_p| resp("404 Not Found", &[], ""));
+        assert_eq!(favicon_hash_impl(&format!("http://127.0.0.1:{port3}")), 0);
     }
 }

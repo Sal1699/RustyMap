@@ -572,8 +572,11 @@ pub fn print_guide() {
     line("                      Script API (active probes):");
     line("                       tcp_send/udp_send(host, port, payload, timeout_ms) -> str");
     line("                       tcp_send_hex/udp_send_hex(host, port, hex, timeout_ms) -> hex");
-    line("                       http_get(url, timeout_ms) -> {status, body, headers}");
+    line("                       http_get(url, timeout_ms) -> {status, body, headers,");
+    line("                         headers_map, title, location, redirects, final_url, ..}");
     line("                       http_post(url, body, content_type, timeout_ms) -> {..}");
+    line("                       http_request(#{method,url,headers,body,follow,timeout_ms})");
+    line("                       favicon_hash(host, port) -> i64 (Shodan mmh3)");
     line("                       json_parse(s) -> map/array, to_json(value) -> str");
     line("                       hex_encode/decode, base64_encode/decode, url_encode/decode");
     line("                       md5, md4, sha1, sha256, sha512, crc32(s) -> hex");
