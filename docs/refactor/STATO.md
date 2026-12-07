@@ -16,6 +16,22 @@ Ultimo aggiornamento: 2026-12-07 — **Fase 0 COMPLETA + GATE CHIUSO (PASS).** L
   - 0.6d 6 banner (`http-{nginx,apache,openresty,caddy,lighttpd,iis}-banner`): da sola porta 80 all'elenco porte web `80,443,8080,8443,8000,8888` + `port: p.port`. **Limite noto:** 8081/9443 fuori elenco finché 1.1 non porta il nome-servizio per-porta.
   - Verifica dev-box: `all_builtin_scripts_parse` + `meta_lint_ratchet` verdi (nessuna descrizione toccata → baseline 0.1 invariata); metriche a cricchetto non peggiorano → baseline `0.132.0.json` ancora valida.
 
+## Fase 1 — piano (2026-12-07, segue il documento senza deviazioni)
+
+Branch: `refactor/fase-1-engine` (da `refactor/fase-0-baseline`@`9bac02d`; Fase 0 non ancora unita a `main`, quindi parto dalla punta della fase precedente — sez. 1.4).
+
+**Ordine (come da doc):** 1.3a → 1.3b → 1.1 → 1.2 → 1.4 → 1.7 → 1.6. Commit piccoli e atomici, debug prima di ogni commit (fmt + clippy --all-targets ≤ baseline 8 + test).
+
+**1.3a (in corso) — trasporto, client HTTP condiviso, perimetro (con 1.5):**
+- File: `src/scripting.rs` (client `OnceLock`, `scope_check`, redirect manuali, `http_request`, riscrittura interna `http_get`/`http_post`), `src/cli.rs` (`--script-unsafe-scope`), `src/guide.rs` (sync), `docs/refactor/DIFFERENZE_ATTESE.md`.
+- Deps nuove: nessuna (reqwest/base64/once_cell già presenti; niente crate `url` → join redirect fatto a mano).
+- **Compat forzata (sez. 3.2 batte la tabella 1.3a):** `http_get.headers` RESTA `String` ("k: v\r\n"); la mappa header minuscola è esposta come **campo nuovo `headers_map`** (+`raw_headers`), così nessun tipo cambia. Da far approvare al gate.
+- Comportamenti nuovi (→ `DIFFERENZE_ATTESE.md`): redirect `Policy::none()` + follow manuale ≤5 **solo in-scope** (prima: default reqwest ≤10 ovunque); body 8192 char → `http.max_body` 256 KiB byte (streaming); perimetro blocca destinazioni fuori host (DNS/redirect/TCP). I 219 `==302` restano inattivi (http_get segue ancora i redirect) → nessuna regressione per gli script attuali che usano IP literal.
+- Rischi: client `OnceLock` con UA/connect-timeout fissati al build (per-request timeout via `RequestBuilder::timeout`); risolutore DNS legato al perimetro (`reqwest::dns::Resolve`); stato globale (SCOPE/HTTP_CFG) finché 1.6 non introduce `ScanCtx` (D2) — i net-test serializzano con un `Mutex`.
+- Misure: unit-test con `TcpListener` locale (riuso conn, redirect in/out-scope, header-map, troncamento body, Host via hostname di scope). Lab = NEEDS-KALI (richieste/porta prima/dopo con `http.follow=false`; P3 Grafana).
+
+**P3 (Grafana FN) causa confermata:** nx-guard in `http-grafana-login.rhai:19` scambia il 302 della pagina-nonsense per 200 perché i redirect sono seguiti → la sonda nx va a `/login` (200, contiene "grafana") → `continue`. Fix: la sonda nx userà `http_request(#{follow:false})` (abilitato da 1.3a). Correzione script = commit dedicato dopo 1.3a, documentata in `DIFFERENZE_ATTESE.md`.
+
 ## Mappa del codice (ricognizione sez. 4, nomi/percorsi reali)
 
 1. **Crate** — SOLO binario: **non esiste `src/lib.rs`**; ~160 `mod` dichiarati in `src/main.rs`. → **D0 si applica** (i test in `tests/` non possono importare `scripting`).
