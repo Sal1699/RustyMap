@@ -573,6 +573,11 @@ pub struct Cli {
     #[arg(long = "script-stats")]
     pub script_stats: bool,
 
+    /// Disable the script perimeter check (DANGEROUS): scripts may contact any
+    /// host, not just the target under exam. Only for trusted --script code.
+    #[arg(long = "script-unsafe-scope")]
+    pub script_unsafe_scope: bool,
+
     /// Append to output files instead of overwriting
     #[arg(long = "append-output")]
     pub append_output: bool,

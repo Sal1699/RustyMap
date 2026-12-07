@@ -468,6 +468,13 @@ async fn run(mut args: Cli) -> Result<()> {
     log::set_level(debug_level);
     // --script-trace: emit JSON Lines per script-host execution.
     scripting::set_trace(args.script_trace);
+    // --script-unsafe-scope: disable the script perimeter (warn loudly).
+    scripting::set_unsafe_scope(args.script_unsafe_scope);
+    if args.script_unsafe_scope {
+        eprintln!(
+            "[warning] --script-unsafe-scope: il perimetro degli script e' DISATTIVATO; gli script possono contattare qualsiasi host"
+        );
+    }
     // --append-output: writers in output/report/json_out/xml_out use this.
     file_out::set_append(args.append_output);
     // --max-retries: connect-scan retries filtered ports up to N times.

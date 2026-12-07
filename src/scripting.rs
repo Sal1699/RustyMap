@@ -6,10 +6,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::ToSocketAddrs;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 // NB: `AtomicBool`/`Ordering` are imported once at module scope near SCRIPT_TRACE.
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,14 +55,18 @@ thread_local! {
 /// execution and clears it on drop — even if the script panics.
 struct ScriptGuard;
 impl ScriptGuard {
-    fn enter(name: &str) -> Self {
+    /// Bind the current script name and the host under exam (for scope_check)
+    /// for one script execution; both are cleared on drop (even on panic).
+    fn enter(name: &str, host: Option<IpAddr>) -> Self {
         CUR_SCRIPT.with(|c| *c.borrow_mut() = Some(name.to_string()));
+        CUR_HOST.with(|c| *c.borrow_mut() = host);
         ScriptGuard
     }
 }
 impl Drop for ScriptGuard {
     fn drop(&mut self) {
         CUR_SCRIPT.with(|c| *c.borrow_mut() = None);
+        CUR_HOST.with(|c| *c.borrow_mut() = None);
     }
 }
 
@@ -190,6 +194,483 @@ fn stat_for(name: &str) -> Option<ScriptStat> {
         .lock()
         .ok()
         .and_then(|s| s.per_script.get(name).cloned())
+}
+
+// ── 1.3a scope (perimeter), shared HTTP client, manual redirects ──────────
+// D1/D2/1.5. All network ops (HTTP every redirect hop, TCP, UDP) pass through
+// `scope_check`. The only allowed destinations are the IP of the host under
+// exam (thread-local, set by the runner) and hostnames that resolve to that IP
+// per the scope table (built from the scan targets). `--script-unsafe-scope`
+// disables the check. Full consolidation into an Arc<ScanCtx> (D2) lands with
+// the single runner in 1.6; until the runner is sequential these read-mostly
+// globals + a per-exec thread-local are correct and forward-compatible.
+
+#[derive(Default)]
+struct ScopeState {
+    /// hostname (lowercased) -> IP, from the scan targets' initial resolution.
+    table: HashMap<String, IpAddr>,
+    unsafe_scope: bool,
+}
+static SCOPE: once_cell::sync::Lazy<RwLock<ScopeState>> =
+    once_cell::sync::Lazy::new(|| RwLock::new(ScopeState::default()));
+
+thread_local! {
+    /// IP of the host the current script is running against (set per host).
+    static CUR_HOST: RefCell<Option<IpAddr>> = const { RefCell::new(None) };
+}
+
+/// Why a destination was refused by the perimeter.
+struct ScopeError(String);
+
+/// Build the scope table from the scan targets (hostname -> initial IP).
+/// Preserves the `unsafe_scope` flag (set separately by [`set_unsafe_scope`]).
+pub fn scope_init(hosts: &[HostResult]) {
+    if let Ok(mut s) = SCOPE.write() {
+        s.table.clear();
+        for h in hosts {
+            if let Some(name) = &h.target.hostname {
+                s.table.insert(name.to_ascii_lowercase(), h.target.ip);
+            }
+        }
+    }
+}
+
+/// Disable the perimeter check (`--script-unsafe-scope`). Prints no warning
+/// itself; the caller warns at scan start and records it in the report.
+pub fn set_unsafe_scope(on: bool) {
+    if let Ok(mut s) = SCOPE.write() {
+        s.unsafe_scope = on;
+    }
+}
+
+#[inline]
+fn scope_is_unsafe() -> bool {
+    SCOPE.read().map(|s| s.unsafe_scope).unwrap_or(false)
+}
+
+/// The single perimeter check. `host` is an IP literal or a hostname. Every
+/// exposed network function calls this before touching the network.
+fn scope_check(host: &str) -> Result<(), ScopeError> {
+    if scope_is_unsafe() {
+        return Ok(());
+    }
+    let cur = CUR_HOST.with(|c| *c.borrow());
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return match cur {
+            Some(c) if c == ip => Ok(()),
+            Some(c) => Err(ScopeError(format!("{ip} != host in esame {c}"))),
+            None => Err(ScopeError(format!("{ip}: nessun host in esame"))),
+        };
+    }
+    // hostname: must be in the table AND resolve to the host under exam.
+    let key = host.to_ascii_lowercase();
+    let mapped = SCOPE.read().ok().and_then(|s| s.table.get(&key).copied());
+    match (mapped, cur) {
+        (Some(ip), Some(c)) if ip == c => Ok(()),
+        (Some(ip), Some(c)) => Err(ScopeError(format!("{host} -> {ip} != host in esame {c}"))),
+        (Some(_), None) => Err(ScopeError(format!("{host}: nessun host in esame"))),
+        (None, _) => Err(ScopeError(format!("{host}: fuori perimetro"))),
+    }
+}
+
+/// Record a perimeter denial in the trace and the stats (as an error).
+fn trace_scope_denied(dest: &str, reason: &str) {
+    let script = CUR_SCRIPT.with(|c| c.borrow().clone()).unwrap_or_else(|| "-".into());
+    let host = CUR_HOST.with(|c| *c.borrow()).map(|i| i.to_string()).unwrap_or_else(|| "-".into());
+    trace_event(&script, &host, "scope_denied", &format!("{dest}: {reason}"));
+}
+
+// ── HTTP configuration (set from --script-args before the script phase) ───
+struct HttpCfg {
+    user_agent: String,
+    max_body: usize,
+    follow_default: bool,
+    connect_timeout: Duration,
+}
+impl Default for HttpCfg {
+    fn default() -> Self {
+        HttpCfg {
+            user_agent: "rustymap/script".to_string(),
+            max_body: 256 * 1024, // 256 KiB
+            follow_default: true, // http_get keeps following redirects (D1 compat)
+            connect_timeout: Duration::from_secs(10),
+        }
+    }
+}
+static HTTP_CFG: once_cell::sync::Lazy<RwLock<HttpCfg>> =
+    once_cell::sync::Lazy::new(|| RwLock::new(HttpCfg::default()));
+
+/// Apply `http.*` script-args to the HTTP config. Call before the first HTTP
+/// request (the client bakes the user-agent/connect-timeout once, lazily).
+pub fn http_cfg_from_args(args: &[(String, String)]) {
+    if let Ok(mut c) = HTTP_CFG.write() {
+        for (k, v) in args {
+            match k.as_str() {
+                "http.useragent" => c.user_agent = v.clone(),
+                "http.max_body" => {
+                    if let Some(n) = parse_size(v) {
+                        c.max_body = n;
+                    }
+                }
+                "http.follow" => c.follow_default = !matches!(v.as_str(), "false" | "0" | "no"),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Parse a byte size: plain integer, or with a `k`/`m` suffix (KiB/MiB).
+fn parse_size(s: &str) -> Option<usize> {
+    let s = s.trim();
+    let (num, mult) = match s.chars().last() {
+        Some('k') | Some('K') => (&s[..s.len() - 1], 1024),
+        Some('m') | Some('M') => (&s[..s.len() - 1], 1024 * 1024),
+        _ => (s, 1),
+    };
+    num.trim().parse::<usize>().ok().map(|n| n * mult)
+}
+
+fn http_max_body() -> usize {
+    HTTP_CFG.read().map(|c| c.max_body).unwrap_or(256 * 1024)
+}
+fn http_follow_default() -> bool {
+    HTTP_CFG.read().map(|c| c.follow_default).unwrap_or(true)
+}
+
+// ── Scope-bound DNS resolver ──────────────────────────────────────────────
+// Hostnames resolve only via the scope table (to the target IP), so neither a
+// vhost request nor a redirect can send a DNS query outside the perimeter.
+// Under --script-unsafe-scope, unknown names fall back to the system resolver.
+struct ScopeResolver;
+impl reqwest::dns::Resolve for ScopeResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_ascii_lowercase();
+        let (mapped, unsafe_scope) = SCOPE
+            .read()
+            .map(|s| (s.table.get(&host).copied(), s.unsafe_scope))
+            .unwrap_or((None, false));
+        if let Some(ip) = mapped {
+            let addrs: Box<dyn Iterator<Item = SocketAddr> + Send> =
+                Box::new(std::iter::once(SocketAddr::new(ip, 0)));
+            return Box::pin(std::future::ready(Ok(addrs)));
+        }
+        if unsafe_scope {
+            return match (host.as_str(), 0u16).to_socket_addrs() {
+                Ok(it) => {
+                    let v: Vec<SocketAddr> = it.collect();
+                    let addrs: Box<dyn Iterator<Item = SocketAddr> + Send> = Box::new(v.into_iter());
+                    Box::pin(std::future::ready(Ok(addrs)))
+                }
+                Err(e) => {
+                    let err: Box<dyn std::error::Error + Send + Sync> = Box::new(e);
+                    Box::pin(std::future::ready(Err(err)))
+                }
+            };
+        }
+        let err: Box<dyn std::error::Error + Send + Sync> =
+            format!("scope: {host} fuori perimetro").into();
+        Box::pin(std::future::ready(Err(err)))
+    }
+}
+
+/// The one shared blocking client for the whole scan (D1/1.3a): connection
+/// pooling, `redirect::Policy::none()` (we follow by hand), invalid certs
+/// accepted, scope-bound DNS. Per-request timeout is set on each request.
+static HTTP_CLIENT: OnceLock<Option<reqwest::blocking::Client>> = OnceLock::new();
+fn http_client() -> Option<&'static reqwest::blocking::Client> {
+    HTTP_CLIENT
+        .get_or_init(|| {
+            let (ua, connect) = HTTP_CFG
+                .read()
+                .map(|c| (c.user_agent.clone(), c.connect_timeout))
+                .unwrap_or_else(|_| ("rustymap/script".to_string(), Duration::from_secs(10)));
+            reqwest::blocking::Client::builder()
+                .danger_accept_invalid_certs(true)
+                .redirect(reqwest::redirect::Policy::none())
+                .pool_max_idle_per_host(4)
+                .user_agent(ua)
+                .connect_timeout(connect)
+                .dns_resolver(Arc::new(ScopeResolver))
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
+/// Hostname (no port, IPv6 unbracketed) from an `http(s)://` URL.
+fn url_host(url: &str) -> Option<String> {
+    let rest = url.split("://").nth(1)?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let hostport = authority.rsplit('@').next()?; // drop userinfo
+    if let Some(after) = hostport.strip_prefix('[') {
+        return after.split(']').next().map(|s| s.to_string()); // [ipv6]:port
+    }
+    match hostport.rfind(':') {
+        Some(i) if !hostport[i + 1..].is_empty() && hostport[i + 1..].bytes().all(|b| b.is_ascii_digit()) => {
+            Some(hostport[..i].to_string())
+        }
+        _ => Some(hostport.to_string()),
+    }
+}
+
+/// Resolve a redirect `Location` against the current URL (no `url` crate).
+/// Handles absolute URLs, scheme-relative (`//host/..`), absolute-path
+/// (`/path`) and simple relative paths.
+fn join_url(base: &str, location: &str) -> Option<String> {
+    let loc = location.trim();
+    if loc.is_empty() {
+        return None;
+    }
+    if loc.starts_with("http://") || loc.starts_with("https://") {
+        return Some(loc.to_string());
+    }
+    let scheme = base.split("://").next()?;
+    let rest = base.split("://").nth(1)?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if let Some(sr) = loc.strip_prefix("//") {
+        return Some(format!("{scheme}://{sr}"));
+    }
+    if loc.starts_with('/') {
+        return Some(format!("{scheme}://{authority}{loc}"));
+    }
+    // relative path: replace the last path segment of the base.
+    let path = &rest[authority.len()..];
+    let dir = match path.rfind('/') {
+        Some(i) => &path[..=i],
+        None => "/",
+    };
+    Some(format!("{scheme}://{authority}{dir}{loc}"))
+}
+
+/// Normalised HTML `<title>` (collapsed whitespace, trimmed, capped).
+fn extract_title(body: &str) -> String {
+    let lo = body.to_ascii_lowercase();
+    let start = match lo.find("<title") {
+        Some(i) => i,
+        None => return String::new(),
+    };
+    let after = match lo[start..].find('>') {
+        Some(i) => start + i + 1,
+        None => return String::new(),
+    };
+    let end = lo[after..].find("</title>").map(|i| after + i).unwrap_or(body.len());
+    let raw = &body[after..end.min(body.len())];
+    let title: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    title.chars().take(256).collect()
+}
+
+/// Outcome of an HTTP exchange, converted to the Rhai response map.
+struct HttpOutcome {
+    status: i64,
+    headers_string: String,
+    headers_map: Map,
+    raw_headers: String,
+    body: String,
+    truncated: bool,
+    title: String,
+    location: String,
+    redirects: Array,
+    final_url: String,
+    elapsed_ms: i64,
+}
+impl HttpOutcome {
+    fn fail() -> Self {
+        HttpOutcome {
+            status: 0,
+            headers_string: String::new(),
+            headers_map: Map::new(),
+            raw_headers: String::new(),
+            body: String::new(),
+            truncated: false,
+            title: String::new(),
+            location: String::new(),
+            redirects: Array::new(),
+            final_url: String::new(),
+            elapsed_ms: 0,
+        }
+    }
+    fn into_map(self) -> Map {
+        let mut m = Map::new();
+        m.insert("status".into(), Dynamic::from(self.status));
+        m.insert("body".into(), Dynamic::from(self.body)); // compat (string)
+        m.insert("headers".into(), Dynamic::from(self.headers_string)); // compat (string)
+        m.insert("headers_map".into(), Dynamic::from(self.headers_map)); // new (lowercased map)
+        m.insert("raw_headers".into(), Dynamic::from(self.raw_headers));
+        m.insert("truncated".into(), Dynamic::from(self.truncated));
+        m.insert("title".into(), Dynamic::from(self.title));
+        m.insert("location".into(), Dynamic::from(self.location));
+        m.insert("redirects".into(), Dynamic::from(self.redirects));
+        m.insert("final_url".into(), Dynamic::from(self.final_url));
+        m.insert("elapsed_ms".into(), Dynamic::from(self.elapsed_ms));
+        m.insert("from_cache".into(), Dynamic::from(false)); // set by 1.3b
+        m
+    }
+}
+
+/// Build the header String (compat), the lowercased map (repeated headers
+/// joined with `, `, `set-cookie` as an array) and the raw header block.
+fn headers_to_views(headers: &reqwest::header::HeaderMap) -> (String, Map, String) {
+    let mut lines = Vec::new();
+    let mut map: Map = Map::new();
+    let mut cookies: Array = Array::new();
+    for (k, v) in headers.iter() {
+        let val = v.to_str().unwrap_or("");
+        lines.push(format!("{k}: {val}"));
+        let key = k.as_str().to_ascii_lowercase();
+        if key == "set-cookie" {
+            cookies.push(Dynamic::from(val.to_string()));
+            continue;
+        }
+        let entry = map.entry(key.clone().into()).or_insert_with(|| Dynamic::from(String::new()));
+        let cur = entry.clone().into_string().unwrap_or_default();
+        *entry = if cur.is_empty() {
+            Dynamic::from(val.to_string())
+        } else {
+            Dynamic::from(format!("{cur}, {val}"))
+        };
+    }
+    if !cookies.is_empty() {
+        map.insert("set-cookie".into(), Dynamic::from(cookies));
+    }
+    let joined = lines.join("\r\n");
+    (joined.clone(), map, joined)
+}
+
+/// The core HTTP exchange: shared client, scope-checked, manual redirects
+/// (D1). `follow` follows up to 5 in-scope hops; an out-of-scope redirect is
+/// not followed and is recorded. Returns a `status: 0` outcome on any error.
+fn http_exchange(
+    method: reqwest::Method,
+    start_url: &str,
+    extra_headers: &[(String, String)],
+    body: Option<&str>,
+    content_type: Option<&str>,
+    follow: bool,
+    timeout: Duration,
+) -> HttpOutcome {
+    let client = match http_client() {
+        Some(c) => c,
+        None => return HttpOutcome::fail(),
+    };
+    let max_body = http_max_body();
+    let deadline = Instant::now() + timeout;
+    let mut url = start_url.to_string();
+    let mut redirects = Array::new();
+    let mut hops = 0usize;
+
+    loop {
+        let host = match url_host(&url) {
+            Some(h) => h,
+            None => return HttpOutcome::fail(),
+        };
+        let rec_port = url_port(&url);
+        if let Err(e) = scope_check(&host) {
+            trace_scope_denied(&url, &e.0);
+            record_net(true, rec_port, 0, Duration::ZERO, true, false);
+            return HttpOutcome::fail();
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            record_net(true, rec_port, 0, Duration::ZERO, true, true);
+            return HttpOutcome::fail();
+        }
+
+        let mut req = client.request(method.clone(), &url).timeout(remaining);
+        for (k, v) in extra_headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if let Some(b) = body {
+            if let Some(ct) = content_type {
+                if !ct.is_empty() {
+                    req = req.header("Content-Type", ct);
+                }
+            }
+            req = req.body(b.to_string());
+        }
+
+        let t0 = Instant::now();
+        let resp = match req.send() {
+            Ok(r) => r,
+            Err(e) => {
+                record_net(true, rec_port, 0, t0.elapsed(), true, e.is_timeout());
+                return HttpOutcome::fail();
+            }
+        };
+        let status = resp.status().as_u16();
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        let is_redirect = matches!(status, 301 | 302 | 303 | 307 | 308);
+
+        if follow && is_redirect && hops < 5 {
+            if let Some(loc) = &location {
+                if let Some(next) = join_url(&url, loc) {
+                    // Follow only if the next hop is inside the perimeter.
+                    let next_ok = url_host(&next).map(|h| scope_check(&h).is_ok()).unwrap_or(false);
+                    if next_ok {
+                        // Count this hop (no body read); record the followed link.
+                        record_net(true, rec_port, 0, t0.elapsed(), false, false);
+                        let mut rm = Map::new();
+                        rm.insert("status".into(), Dynamic::from(status as i64));
+                        rm.insert("location".into(), Dynamic::from(loc.clone()));
+                        redirects.push(Dynamic::from(rm));
+                        url = next;
+                        hops += 1;
+                        continue;
+                    }
+                    trace_scope_denied(&next, "redirect fuori perimetro");
+                    // Not followed: fall through and return THIS 3xx response.
+                }
+            }
+        }
+        return finish_response(resp, status, location, redirects, &url, max_body, t0, rec_port);
+    }
+}
+
+/// Read the terminal response body (streaming, capped) and assemble the outcome.
+#[allow(clippy::too_many_arguments)]
+fn finish_response(
+    resp: reqwest::blocking::Response,
+    status: u16,
+    location: Option<String>,
+    redirects: Array,
+    final_url: &str,
+    max_body: usize,
+    t0: Instant,
+    rec_port: Option<u16>,
+) -> HttpOutcome {
+    let (headers_string, headers_map, raw_headers) = headers_to_views(resp.headers());
+    // Stream up to max_body + 1 bytes to detect truncation without downloading
+    // an unbounded body.
+    let mut buf: Vec<u8> = Vec::new();
+    let mut truncated = false;
+    {
+        use std::io::Read as _;
+        let mut limited = resp.take((max_body as u64) + 1);
+        let _ = limited.read_to_end(&mut buf);
+        if buf.len() > max_body {
+            buf.truncate(max_body);
+            truncated = true;
+        }
+    }
+    record_net(true, rec_port, buf.len() as u64, t0.elapsed(), false, false);
+    let body = String::from_utf8_lossy(&buf).into_owned();
+    let title = extract_title(&body);
+    HttpOutcome {
+        status: status as i64,
+        headers_string,
+        headers_map,
+        raw_headers,
+        body,
+        truncated,
+        title,
+        location: location.unwrap_or_default(),
+        redirects,
+        final_url: final_url.to_string(),
+        elapsed_ms: t0.elapsed().as_millis() as i64,
+    }
 }
 
 fn host_to_map(h: &HostResult) -> Map {
@@ -1079,6 +1560,11 @@ fn build_engine() -> Engine {
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
         let port = port.clamp(1, 65535) as u16;
         let t0 = Instant::now();
+        if let Err(e) = scope_check(host) {
+            trace_scope_denied(&format!("tcp://{host}:{port}"), &e.0);
+            record_net(false, Some(port), 0, t0.elapsed(), true, false);
+            return String::new();
+        }
         let mut addrs = match (host, port).to_socket_addrs() {
             Ok(a) => a,
             Err(_) => return String::new(),
@@ -1119,6 +1605,11 @@ fn build_engine() -> Engine {
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
         let port = port.clamp(1, 65535) as u16;
         let t0 = Instant::now();
+        if let Err(e) = scope_check(host) {
+            trace_scope_denied(&format!("udp://{host}:{port}"), &e.0);
+            record_net(false, Some(port), 0, t0.elapsed(), true, false);
+            return String::new();
+        }
         let mut addrs = match (host, port).to_socket_addrs() {
             Ok(a) => a,
             Err(_) => return String::new(),
@@ -1254,110 +1745,63 @@ fn build_engine() -> Engine {
         }
     });
 
-    // http_get(url, timeout_ms) -> map { status: i64, body: string, headers: string }
-    // Uses reqwest::blocking with rustls. Returns map with status=0 on error.
+    // http_get(url, timeout_ms) -> response map.
+    // D1 compat: still follows redirects (within the perimeter) and keeps the
+    // old fields unchanged (status:i64, body:string, headers:string). Adds the
+    // rich fields: headers_map (lowercased), raw_headers, truncated, title,
+    // location, redirects, final_url, elapsed_ms, from_cache. All network ops
+    // go through the shared client + scope_check.
     engine.register_fn("http_get", |url: &str, timeout_ms: i64| -> Map {
-        use reqwest::blocking::Client;
         let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
-        let mut out = Map::new();
-        let client = match Client::builder()
-            .timeout(timeout)
-            .danger_accept_invalid_certs(true)
-            .user_agent("rustymap/script")
-            .build()
-        {
-            Ok(c) => c,
-            Err(_) => {
-                out.insert("status".into(), Dynamic::from(0i64));
-                out.insert("body".into(), Dynamic::from(String::new()));
-                out.insert("headers".into(), Dynamic::from(String::new()));
-                return out;
-            }
-        };
-        let rec_port = url_port(url);
-        let t0 = Instant::now();
-        match client.get(url).send() {
-            Ok(resp) => {
-                let status = resp.status().as_u16() as i64;
-                let headers: String = resp
-                    .headers()
-                    .iter()
-                    .map(|(k, v)| format!("{}: {}", k, v.to_str().unwrap_or("")))
-                    .collect::<Vec<_>>()
-                    .join("\r\n");
-                let body = resp.text().unwrap_or_default();
-                let truncated: String = body.chars().take(8192).collect();
-                record_net(true, rec_port, body.len() as u64, t0.elapsed(), false, false);
-                out.insert("status".into(), Dynamic::from(status));
-                out.insert("body".into(), Dynamic::from(truncated));
-                out.insert("headers".into(), Dynamic::from(headers));
-            }
-            Err(e) => {
-                record_net(true, rec_port, 0, t0.elapsed(), true, e.is_timeout());
-                out.insert("status".into(), Dynamic::from(0i64));
-                out.insert("body".into(), Dynamic::from(String::new()));
-                out.insert("headers".into(), Dynamic::from(String::new()));
-            }
-        }
-        out
+        http_exchange(reqwest::Method::GET, url, &[], None, None, http_follow_default(), timeout).into_map()
     });
 
-    // http_post(url, body, content_type, timeout_ms) → {status, body, headers}
-    // (improvement C: scripts could only GET before, so POST-based checks — form
-    // auth, JSON APIs, SOAP — weren't expressible).
+    // http_post(url, body, content_type, timeout_ms) -> response map.
+    // POST-based checks (form auth, JSON APIs, SOAP). Same response shape as
+    // http_get; follows redirects (within scope) for compat.
     engine.register_fn(
         "http_post",
         |url: &str, body: &str, content_type: &str, timeout_ms: i64| -> Map {
-            use reqwest::blocking::Client;
             let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
-            let mut out = Map::new();
-            let fail = |out: &mut Map| {
-                out.insert("status".into(), Dynamic::from(0i64));
-                out.insert("body".into(), Dynamic::from(String::new()));
-                out.insert("headers".into(), Dynamic::from(String::new()));
-            };
-            let client = match Client::builder()
-                .timeout(timeout)
-                .danger_accept_invalid_certs(true)
-                .user_agent("rustymap/script")
-                .build()
-            {
-                Ok(c) => c,
-                Err(_) => {
-                    fail(&mut out);
-                    return out;
-                }
-            };
-            let mut req = client.post(url).body(body.to_string());
-            if !content_type.is_empty() {
-                req = req.header("Content-Type", content_type);
-            }
-            let rec_port = url_port(url);
-            let t0 = Instant::now();
-            match req.send() {
-                Ok(resp) => {
-                    let status = resp.status().as_u16() as i64;
-                    let headers: String = resp
-                        .headers()
-                        .iter()
-                        .map(|(k, v)| format!("{}: {}", k, v.to_str().unwrap_or("")))
-                        .collect::<Vec<_>>()
-                        .join("\r\n");
-                    let text = resp.text().unwrap_or_default();
-                    let truncated: String = text.chars().take(8192).collect();
-                    record_net(true, rec_port, text.len() as u64, t0.elapsed(), false, false);
-                    out.insert("status".into(), Dynamic::from(status));
-                    out.insert("body".into(), Dynamic::from(truncated));
-                    out.insert("headers".into(), Dynamic::from(headers));
-                }
-                Err(e) => {
-                    record_net(true, rec_port, 0, t0.elapsed(), true, e.is_timeout());
-                    fail(&mut out);
-                }
-            }
-            out
+            let ct = if content_type.is_empty() { None } else { Some(content_type) };
+            http_exchange(reqwest::Method::POST, url, &[], Some(body), ct, http_follow_default(), timeout).into_map()
         },
     );
+
+    // http_request(#{method, url, headers, body, content_type, follow, timeout_ms})
+    // Flexible request (CORS via a custom Origin header, follow:false probes,
+    // POST JSON). Methods allowed: GET, HEAD, OPTIONS, POST — all scope-checked.
+    // Unknown method or missing url -> status 0.
+    engine.register_fn("http_request", |req: Map| -> Map {
+        let get_str = |m: &Map, k: &str| -> Option<String> {
+            m.get(k).and_then(|d| d.clone().into_string().ok())
+        };
+        let url = match get_str(&req, "url") {
+            Some(u) if !u.is_empty() => u,
+            _ => return HttpOutcome::fail().into_map(),
+        };
+        let method = match get_str(&req, "method").unwrap_or_else(|| "GET".into()).to_ascii_uppercase().as_str() {
+            "GET" => reqwest::Method::GET,
+            "HEAD" => reqwest::Method::HEAD,
+            "OPTIONS" => reqwest::Method::OPTIONS,
+            "POST" => reqwest::Method::POST,
+            _ => return HttpOutcome::fail().into_map(),
+        };
+        let follow = req.get("follow").and_then(|d| d.as_bool().ok()).unwrap_or_else(http_follow_default);
+        let timeout_ms = req.get("timeout_ms").and_then(|d| d.as_int().ok()).unwrap_or(10_000);
+        let timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000) as u64);
+        let body = get_str(&req, "body");
+        let content_type = get_str(&req, "content_type");
+        let mut headers: Vec<(String, String)> = Vec::new();
+        if let Some(h) = req.get("headers").and_then(|d| d.clone().try_cast::<Map>()) {
+            for (k, v) in h.iter() {
+                if let Ok(vs) = v.clone().into_string() {
+                    headers.push((k.to_string(), vs));
+                }
+            }
+        }
+        http_exchange(method, &url, &headers, body.as_deref(), content_type.as_deref(), follow, timeout).into_map()
+    });
 
     // Percent-encode / decode for building request parameters (improvement C).
     engine.register_fn("url_encode", |s: &str| -> String {
@@ -1566,6 +2010,8 @@ pub fn run_inline(
     if scripts.is_empty() {
         return Vec::new();
     }
+    scope_init(hosts);
+    http_cfg_from_args(script_args);
     let engine = build_engine();
     let args_map: Map = script_args
         .iter()
@@ -1592,7 +2038,7 @@ pub fn run_inline(
             scope.push_dynamic("args", Dynamic::from(args_map.clone()));
             scope.push_dynamic("findings", Dynamic::from(Array::new()));
             let host_s = h.target.ip.to_string();
-            let _guard = ScriptGuard::enter(name);
+            let _guard = ScriptGuard::enter(name, Some(h.target.ip));
             let run_t0 = Instant::now();
             trace_event(name, &host_s, "start", "");
             let run_res = engine.run_ast_with_scope(&mut scope, &ast);
@@ -1638,6 +2084,8 @@ pub fn run_scripts(
     if scripts.is_empty() {
         return Ok(vec![]);
     }
+    scope_init(hosts);
+    http_cfg_from_args(script_args);
 
     let engine = build_engine();
     let mut findings = Vec::new();
@@ -1673,7 +2121,7 @@ pub fn run_scripts(
             scope.push_dynamic("args", Dynamic::from(args_map.clone()));
             scope.push_dynamic("findings", Dynamic::from(Array::new()));
 
-            let _guard = ScriptGuard::enter(&script_name);
+            let _guard = ScriptGuard::enter(&script_name, Some(h.target.ip));
             let run_t0 = Instant::now();
             let run_res = engine.run_ast_with_scope(&mut scope, &ast);
             record_total(&script_name, run_t0.elapsed());
@@ -1823,7 +2271,7 @@ mod tests {
     fn script_stats_accounting() {
         stats_reset_and_enable();
         {
-            let _g = ScriptGuard::enter("demo-script");
+            let _g = ScriptGuard::enter("demo-script", None);
             record_net(true, Some(443), 1000, Duration::from_millis(5), false, false);
             record_net(true, Some(443), 500, Duration::from_millis(3), false, false);
             record_net(false, Some(6379), 0, Duration::from_millis(1), true, false);
@@ -1941,5 +2389,253 @@ mod tests {
             .eval(r#"tcp_send_hex("127.0.0.1", 1, "41", 200)"#)
             .unwrap();
         assert_eq!(refused, "");
+    }
+
+    // ── 1.3a transport / scope / manual redirects ────────────────────────
+    use std::sync::atomic::AtomicUsize;
+
+    // Serializes tests that mutate the global scope/HTTP config, and restores
+    // the defaults on drop so no state leaks into other tests.
+    static NET_TEST_LOCK: Mutex<()> = Mutex::new(());
+    struct NetTestGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl NetTestGuard {
+        fn new() -> Self {
+            let lock = NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            Self::reset();
+            NetTestGuard { _lock: lock }
+        }
+        fn reset() {
+            if let Ok(mut s) = SCOPE.write() {
+                s.table.clear();
+                s.unsafe_scope = false;
+            }
+            if let Ok(mut c) = HTTP_CFG.write() {
+                c.max_body = 256 * 1024;
+                c.follow_default = true;
+            }
+            CUR_HOST.with(|c| *c.borrow_mut() = None);
+        }
+    }
+    impl Drop for NetTestGuard {
+        fn drop(&mut self) {
+            Self::reset();
+        }
+    }
+
+    fn read_http_request(sock: &mut std::net::TcpStream) -> Option<String> {
+        let mut buf = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            match sock.read(&mut byte) {
+                Ok(0) => return None,
+                Ok(_) => {
+                    buf.push(byte[0]);
+                    if buf.ends_with(b"\r\n\r\n") || buf.len() > 16384 {
+                        return Some(String::from_utf8_lossy(&buf).into_owned());
+                    }
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// Spawn a loopback HTTP server. `route(path) -> raw response bytes`.
+    /// Returns (port, connection-count). One thread per connection, so
+    /// keep-alive reuse shows up as a connection count of 1.
+    fn serve<F>(route: F) -> (u16, Arc<AtomicUsize>)
+    where
+        F: Fn(&str) -> Vec<u8> + Send + Sync + 'static,
+    {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let conns = Arc::new(AtomicUsize::new(0));
+        let route = Arc::new(route);
+        let conns_srv = conns.clone();
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                let Ok(mut sock) = conn else { continue };
+                conns_srv.fetch_add(1, Ordering::SeqCst);
+                let route = route.clone();
+                std::thread::spawn(move || {
+                    sock.set_read_timeout(Some(Duration::from_secs(5))).ok();
+                    while let Some(req) = read_http_request(&mut sock) {
+                        let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                        if sock.write_all(&route(&path)).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        (port, conns)
+    }
+
+    fn resp(status_line: &str, extra: &[&str], body: &str) -> Vec<u8> {
+        let mut s = format!("HTTP/1.1 {status_line}\r\n");
+        for h in extra {
+            s.push_str(h);
+            s.push_str("\r\n");
+        }
+        s.push_str(&format!("Content-Length: {}\r\nConnection: keep-alive\r\n\r\n", body.len()));
+        s.push_str(body);
+        s.into_bytes()
+    }
+
+    #[test]
+    fn scope_check_enforces_perimeter() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        assert!(scope_check("127.0.0.1").is_ok());
+        assert!(scope_check("127.0.0.2").is_err()); // different IP
+        assert!(scope_check("evil.example").is_err()); // unknown host
+        if let Ok(mut s) = SCOPE.write() {
+            s.table.insert("target.lan".into(), "127.0.0.1".parse().unwrap());
+            s.table.insert("other.lan".into(), "127.0.0.2".parse().unwrap());
+        }
+        assert!(scope_check("target.lan").is_ok()); // maps to host under exam
+        assert!(scope_check("other.lan").is_err()); // maps elsewhere
+        set_unsafe_scope(true);
+        assert!(scope_check("evil.example").is_ok()); // bypass
+    }
+
+    #[test]
+    fn join_and_host_parsing() {
+        assert_eq!(join_url("http://h:8080/a/b", "/x").unwrap(), "http://h:8080/x");
+        assert_eq!(join_url("http://h/a/b", "c").unwrap(), "http://h/a/c");
+        assert_eq!(join_url("http://h/a/b", "http://o/z").unwrap(), "http://o/z");
+        assert_eq!(join_url("https://h/a", "//cdn/z").unwrap(), "https://cdn/z");
+        assert_eq!(url_host("http://127.0.0.1:80/x").unwrap(), "127.0.0.1");
+        assert_eq!(url_host("https://[::1]:443/").unwrap(), "::1");
+        assert_eq!(url_host("http://example.com/p").unwrap(), "example.com");
+        assert_eq!(extract_title("<html><head><TITLE> Hello  World </title>"), "Hello World");
+    }
+
+    #[test]
+    fn http_connection_is_reused() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let (port, conns) = serve(|_p| resp("200 OK", &[], "ok"));
+        let base = format!("http://127.0.0.1:{port}/");
+        for _ in 0..2 {
+            let o = http_exchange(reqwest::Method::GET, &base, &[], None, None, true, Duration::from_secs(3));
+            assert_eq!(o.status, 200, "both requests should succeed");
+            assert_eq!(o.body, "ok");
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(conns.load(Ordering::SeqCst), 1, "pool should reuse one connection");
+    }
+
+    #[test]
+    fn redirect_internal_followed_external_blocked() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let (port, _c) = serve(|path| match path {
+            "/r" => resp("302 Found", &["Location: /final"], ""),
+            "/final" => resp("200 OK", &[], "final"),
+            "/ext" => resp("302 Found", &["Location: http://127.0.0.2:9/x"], ""),
+            _ => resp("404 Not Found", &[], ""),
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        // internal redirect is followed
+        let o = http_exchange(reqwest::Method::GET, &format!("{base}/r"), &[], None, None, true, Duration::from_secs(3));
+        assert_eq!(o.status, 200);
+        assert_eq!(o.body, "final");
+        assert_eq!(o.redirects.len(), 1);
+        assert!(o.final_url.ends_with("/final"), "final_url = {}", o.final_url);
+        // external redirect is NOT followed: the 3xx is returned, not the target
+        let o2 = http_exchange(reqwest::Method::GET, &format!("{base}/ext"), &[], None, None, true, Duration::from_secs(3));
+        assert_eq!(o2.status, 302);
+        assert_eq!(o2.location, "http://127.0.0.2:9/x");
+        assert_eq!(o2.redirects.len(), 0, "out-of-scope hop is not in the followed chain");
+    }
+
+    #[test]
+    fn header_map_and_body_truncation() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        if let Ok(mut c) = HTTP_CFG.write() {
+            c.max_body = 100;
+        }
+        let big = "A".repeat(1000);
+        let (port, _c) = serve(move |_p| {
+            resp("200 OK", &["X-Test: a", "X-Test: b", "Set-Cookie: s=1", "Set-Cookie: t=2"], &big)
+        });
+        let o = http_exchange(
+            reqwest::Method::GET,
+            &format!("http://127.0.0.1:{port}/h"),
+            &[],
+            None,
+            None,
+            true,
+            Duration::from_secs(3),
+        );
+        assert_eq!(o.status, 200);
+        assert!(o.truncated, "body should be truncated");
+        assert_eq!(o.body.len(), 100);
+        let xt = o.headers_map.get("x-test").and_then(|d| d.clone().into_string().ok()).unwrap();
+        assert_eq!(xt, "a, b", "repeated headers joined with ', '");
+        let cookies = o.headers_map.get("set-cookie").and_then(|d| d.clone().try_cast::<Array>()).unwrap();
+        assert_eq!(cookies.len(), 2, "set-cookie becomes an array");
+        assert!(o.headers_string.to_ascii_lowercase().contains("x-test: a"));
+    }
+
+    #[test]
+    fn http_request_follow_false_sees_3xx() {
+        // The mechanism behind the P3 (Grafana) fix: a follow:false probe sees
+        // the real 302 instead of the followed 200.
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let (port, _c) = serve(|path| match path {
+            "/r" => resp("302 Found", &["Location: /final"], ""),
+            "/final" => resp("200 OK", &[], "final"),
+            _ => resp("404 Not Found", &[], ""),
+        });
+        let engine = build_engine();
+        let url = format!("http://127.0.0.1:{port}/r");
+        let mut scope = Scope::new();
+        scope.push_constant("U", url);
+        let st_nofollow: i64 = engine
+            .eval_with_scope(&mut scope, r#"http_request(#{ url: U, follow: false }).status"#)
+            .unwrap();
+        assert_eq!(st_nofollow, 302, "follow:false sees the redirect");
+        let st_follow: i64 = engine
+            .eval_with_scope(&mut scope, r#"http_request(#{ url: U, follow: true }).status"#)
+            .unwrap();
+        assert_eq!(st_follow, 200, "follow:true lands on the target");
+    }
+
+    #[test]
+    fn hostname_resolves_via_scope_table_only() {
+        let _g = NetTestGuard::new();
+        CUR_HOST.with(|c| *c.borrow_mut() = Some("127.0.0.1".parse().unwrap()));
+        let (port, _c) = serve(|_p| resp("200 OK", &[], "vhost"));
+        // Unknown hostname: denied before any DNS.
+        let denied = http_exchange(
+            reqwest::Method::GET,
+            &format!("http://testhost:{port}/x"),
+            &[],
+            None,
+            None,
+            true,
+            Duration::from_secs(3),
+        );
+        assert_eq!(denied.status, 0, "hostname not in scope is blocked");
+        // Add it to the table -> resolves to the target IP, request succeeds.
+        if let Ok(mut s) = SCOPE.write() {
+            s.table.insert("testhost".into(), "127.0.0.1".parse().unwrap());
+        }
+        let ok = http_exchange(
+            reqwest::Method::GET,
+            &format!("http://testhost:{port}/x"),
+            &[],
+            None,
+            None,
+            true,
+            Duration::from_secs(3),
+        );
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body, "vhost");
     }
 }
