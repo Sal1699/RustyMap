@@ -12,13 +12,121 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
+// ── 1.7 Finding v2 ────────────────────────────────────────────────────────
+
+/// Finding severity. Serialised lowercase; ordered Info < … < Critical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Info,
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+impl Severity {
+    /// Lenient parse of a script-supplied severity string.
+    fn parse_lenient(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "info" | "informational" => Some(Severity::Info),
+            "low" => Some(Severity::Low),
+            "medium" | "med" => Some(Severity::Medium),
+            "high" => Some(Severity::High),
+            "critical" | "crit" => Some(Severity::Critical),
+            _ => None,
+        }
+    }
+    fn rank(self) -> u8 {
+        self as u8
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Severity::Info => "info",
+            Severity::Low => "low",
+            Severity::Medium => "medium",
+            Severity::High => "high",
+            Severity::Critical => "critical",
+        }
+    }
+}
+
+/// How sure we are of a finding. Serialised lowercase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    Tentative,
+    Firm,
+    Certain,
+}
+impl Confidence {
+    fn parse_lenient(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "tentative" => Some(Confidence::Tentative),
+            "firm" => Some(Confidence::Firm),
+            "certain" => Some(Confidence::Certain),
+            _ => None,
+        }
+    }
+    fn rank(self) -> u8 {
+        self as u8
+    }
+}
+
+/// What kind of thing a finding is. Serialised lowercase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Banner,
+    Detect,
+    Exposure,
+    Misconfig,
+    Vuln,
+    Verify,
+}
+impl Kind {
+    fn parse_lenient(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "banner" => Some(Kind::Banner),
+            "detect" => Some(Kind::Detect),
+            "exposure" => Some(Kind::Exposure),
+            "misconfig" => Some(Kind::Misconfig),
+            "vuln" => Some(Kind::Vuln),
+            "verify" => Some(Kind::Verify),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
     pub script: String,
-    pub host: String,
+    pub host: IpAddr,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub hostname: Option<String>,
     pub port: Option<u16>,
-    pub severity: String,
+    pub severity: Severity,
+    pub confidence: Confidence,
+    pub kind: Kind,
+    /// Short, stable — the deduplication key together with (host, port).
+    pub title: String,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub evidence: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub product: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub cpe: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub cves: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub remediation: Option<String>,
+    /// Scripts that produced this finding (after dedup); starts as [script].
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub scripts: Vec<String>,
 }
 
 // ── 0.2 per-script network statistics ────────────────────────────────────
@@ -2582,18 +2690,7 @@ pub fn run_inline(
             if let Some(arr) = scope.get_value::<Array>("findings") {
                 for v in arr {
                     if let Some(m) = v.try_cast::<Map>() {
-                        let sev = m.get("severity").and_then(|d| d.clone().into_string().ok())
-                            .unwrap_or_else(|| "info".into());
-                        let msg = m.get("message").and_then(|d| d.clone().into_string().ok())
-                            .unwrap_or_default();
-                        let port = m.get("port").and_then(|d| d.as_int().ok()).map(|i| i as u16);
-                        findings.push(Finding {
-                            script: name.to_string(),
-                            host: host_s.clone(),
-                            port,
-                            severity: sev,
-                            message: msg,
-                        });
+                        findings.push(finding_from_map(&m, name, h.target.ip, h.target.hostname.clone()));
                         emitted += 1;
                     }
                 }
@@ -2601,7 +2698,7 @@ pub fn run_inline(
             trace_event(name, &host_s, "done", &format!("{} finding(s)", emitted));
         }
     }
-    findings
+    dedup_findings(findings)
 }
 
 pub fn run_scripts(
@@ -2664,25 +2761,129 @@ pub fn run_scripts(
             if let Some(arr) = scope.get_value::<Array>("findings") {
                 for v in arr {
                     if let Some(m) = v.try_cast::<Map>() {
-                        let sev = m.get("severity").and_then(|d| d.clone().into_string().ok())
-                            .unwrap_or_else(|| "info".into());
-                        let msg = m.get("message").and_then(|d| d.clone().into_string().ok())
-                            .unwrap_or_default();
-                        let port = m.get("port").and_then(|d| d.as_int().ok()).map(|i| i as u16);
-                        findings.push(Finding {
-                            script: script_name.clone(),
-                            host: h.target.ip.to_string(),
-                            port,
-                            severity: sev,
-                            message: msg,
-                        });
+                        findings.push(finding_from_map(&m, &script_name, h.target.ip, h.target.hostname.clone()));
                     }
                 }
             }
         }
     }
 
-    Ok(findings)
+    Ok(dedup_findings(findings))
+}
+
+/// Mask secrets in finding evidence (1.7 redact): keep the key and the first
+/// 4 chars of the value, then truncate to 512 bytes on a UTF-8 boundary.
+fn redact(input: &str) -> String {
+    static PEM: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----").unwrap()
+    });
+    static AWS: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b").unwrap());
+    static BEARER: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?i)(bearer\s+)([A-Za-z0-9._\-]+)").unwrap());
+    static KV: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(
+            r"(?i)\b([A-Za-z0-9_.\-]*(?:pass|pwd|secret|token|key|auth|cookie|session|credential)[A-Za-z0-9_.\-]*)(\s*[:=]\s*)([^\s,;&]+)",
+        )
+        .unwrap()
+    });
+    static JWT: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r"\beyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+").unwrap()
+    });
+
+    fn mask_tail(v: &str) -> String {
+        let keep: String = v.chars().take(4).collect();
+        format!("{keep}****")
+    }
+
+    let mut s = PEM
+        .replace_all(input, "-----BEGIN PRIVATE KEY----- ****redacted**** -----END PRIVATE KEY-----")
+        .into_owned();
+    s = AWS.replace_all(&s, |c: &regex::Captures| mask_tail(&c[1])).into_owned();
+    s = BEARER.replace_all(&s, |c: &regex::Captures| format!("{}{}", &c[1], mask_tail(&c[2]))).into_owned();
+    s = KV.replace_all(&s, |c: &regex::Captures| format!("{}{}{}", &c[1], &c[2], mask_tail(&c[3]))).into_owned();
+    s = JWT.replace_all(&s, |c: &regex::Captures| mask_tail(&c[0])).into_owned();
+    if s.len() > 512 {
+        let mut end = 512;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s.truncate(end);
+    }
+    s
+}
+
+/// Build a Finding v2 from a script's `#{severity, message, port, …}` map.
+/// Old scripts (severity+message+port only) get: title = script name,
+/// confidence = Firm, kind = Detect. New/optional fields are read if present.
+fn finding_from_map(m: &Map, script: &str, host: IpAddr, hostname: Option<String>) -> Finding {
+    let get = |k: &str| m.get(k).and_then(|d| d.clone().into_string().ok()).filter(|s| !s.is_empty());
+    let sev_s = get("severity").unwrap_or_else(|| "info".into());
+    let severity = Severity::parse_lenient(&sev_s).unwrap_or_else(|| {
+        trace_event(script, &host.to_string(), "severity_invalid", &sev_s);
+        Severity::Info
+    });
+    let confidence = get("confidence").and_then(|s| Confidence::parse_lenient(&s)).unwrap_or(Confidence::Firm);
+    let kind = get("kind").and_then(|s| Kind::parse_lenient(&s)).unwrap_or(Kind::Detect);
+    let title = get("title").unwrap_or_else(|| script.to_string());
+    let cves = m
+        .get("cves")
+        .and_then(|d| d.clone().try_cast::<Array>())
+        .map(|a| a.into_iter().filter_map(|v| v.into_string().ok()).collect::<Vec<_>>())
+        .unwrap_or_default();
+    Finding {
+        script: script.to_string(),
+        host,
+        hostname,
+        port: m.get("port").and_then(|d| d.as_int().ok()).map(|i| i as u16),
+        severity,
+        confidence,
+        kind,
+        title,
+        message: get("message").unwrap_or_default(),
+        evidence: get("evidence").map(|e| redact(&e)),
+        product: get("product"),
+        version: get("version"),
+        cpe: get("cpe"),
+        cves,
+        url: get("url"),
+        remediation: get("remediation"),
+        scripts: vec![script.to_string()],
+    }
+}
+
+/// Deduplicate by (host, port, title): one finding carrying the highest
+/// severity and confidence, the union of contributing scripts and CVEs. Input
+/// order is preserved.
+fn dedup_findings(findings: Vec<Finding>) -> Vec<Finding> {
+    let mut order: Vec<Finding> = Vec::with_capacity(findings.len());
+    let mut idx: HashMap<(IpAddr, Option<u16>, String), usize> = HashMap::new();
+    for f in findings {
+        let key = (f.host, f.port, f.title.clone());
+        if let Some(&i) = idx.get(&key) {
+            let e = &mut order[i];
+            if f.severity.rank() > e.severity.rank() {
+                e.severity = f.severity;
+            }
+            if f.confidence.rank() > e.confidence.rank() {
+                e.confidence = f.confidence;
+            }
+            for s in f.scripts {
+                if !e.scripts.contains(&s) {
+                    e.scripts.push(s);
+                }
+            }
+            for c in f.cves {
+                if !e.cves.contains(&c) {
+                    e.cves.push(c);
+                }
+            }
+        } else {
+            idx.insert(key, order.len());
+            order.push(f);
+        }
+    }
+    order
 }
 
 pub fn print_findings(findings: &[Finding]) {
@@ -2693,9 +2894,16 @@ pub fn print_findings(findings: &[Finding]) {
     for f in findings {
         let loc = match f.port {
             Some(p) => format!("{}:{}", f.host, p),
-            None => f.host.clone(),
+            None => f.host.to_string(),
         };
-        println!("  [{}] {} ({}) — {}", f.severity, loc, f.script, f.message);
+        // title defaults to the script name, so existing scripts render as before.
+        println!("  [{}] {} ({}) — {}", f.severity.as_str(), loc, f.title, f.message);
+        if let Some(ev) = &f.evidence {
+            println!("      evidence: {ev}");
+        }
+        if !f.cves.is_empty() {
+            println!("      cves: {}", f.cves.join(", "));
+        }
     }
 }
 
@@ -3400,5 +3608,85 @@ mod tests {
         let base = format!("http://127.0.0.1:{port}");
         assert!(looks_like_404_impl(&get_map(&base, "/admin-panel"), 0.9), "custom status-200 not-found page -> soft 404");
         assert!(!looks_like_404_impl(&get_map(&base, "/app"), 0.9), "distinct real page is not a soft 404");
+    }
+
+    // ── 1.7 Finding v2 ───────────────────────────────────────────────────
+    fn fmap(pairs: &[(&str, &str)]) -> Map {
+        let mut m = Map::new();
+        for (k, v) in pairs {
+            m.insert((*k).into(), Dynamic::from((*v).to_string()));
+        }
+        m
+    }
+
+    #[test]
+    fn finding_v2_old_script_defaults_and_serialization() {
+        let ip: IpAddr = "10.0.0.5".parse().unwrap();
+        // Old-style finding (severity + message + port only).
+        let mut m = fmap(&[("severity", "high"), ("message", "boom")]);
+        m.insert("port".into(), Dynamic::from(80i64));
+        let f = finding_from_map(&m, "redis-no-auth", ip, Some("web.lan".into()));
+        assert_eq!(f.title, "redis-no-auth"); // title defaults to script name
+        assert_eq!(f.confidence, Confidence::Firm);
+        assert_eq!(f.kind, Kind::Detect);
+        assert_eq!(f.severity, Severity::High);
+        let v = serde_json::to_value(&f).unwrap();
+        assert_eq!(v["severity"], "high");
+        assert_eq!(v["confidence"], "firm");
+        assert_eq!(v["kind"], "detect");
+        assert_eq!(v["host"], "10.0.0.5");
+        assert_eq!(v["hostname"], "web.lan");
+        assert_eq!(v["port"], 80);
+        assert!(v.get("evidence").is_none(), "None fields are skipped");
+        assert!(v.get("cves").is_none(), "empty vecs are skipped");
+        // Invalid severity -> Info.
+        let bad = finding_from_map(&fmap(&[("severity", "bogus")]), "s", ip, None);
+        assert_eq!(bad.severity, Severity::Info);
+    }
+
+    #[test]
+    fn redact_masks_a_fake_env() {
+        let env = "DB_PASSWORD=supersecret123\n\
+                   AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7abc\n\
+                   API_KEY=AKIAIOSFODNN7EXAMPLE\n\
+                   JWT=eyJhbGci.eyJzdWIi.sigpartxyz\n\
+                   Authorization: Bearer eyJaaa.eyJbbb.ccdddd\n\
+                   NORMAL=keepme\n\
+                   -----BEGIN PRIVATE KEY-----\nMIIabcSECRETkey\n-----END PRIVATE KEY-----";
+        let r = redact(env);
+        assert!(!r.contains("supersecret123"), "password masked");
+        assert!(r.contains("DB_PASSWORD=supe"), "key + first 4 chars kept");
+        assert!(!r.contains("wJalrXUtnFEMIK7abc"), "aws secret masked");
+        assert!(!r.contains("AKIAIOSFODNN7EXAMPLE"), "aws key id masked");
+        assert!(!r.contains("eyJzdWIi"), "jwt masked");
+        assert!(!r.contains("eyJbbb"), "bearer token masked");
+        assert!(!r.contains("MIIabcSECRETkey"), "private key block masked");
+        assert!(r.contains("keepme"), "non-secret value preserved");
+    }
+
+    #[test]
+    fn dedup_merges_by_host_port_title() {
+        let ip: IpAddr = "10.0.0.5".parse().unwrap();
+        let mk = |sev: &str, script: &str| {
+            let mut m = fmap(&[("severity", sev), ("message", "m"), ("title", "same-title")]);
+            m.insert("port".into(), Dynamic::from(80i64));
+            finding_from_map(&m, script, ip, None)
+        };
+        let out = dedup_findings(vec![mk("low", "s1"), mk("high", "s2"), mk("medium", "s3")]);
+        assert_eq!(out.len(), 1, "same (host,port,title) merge into one");
+        assert_eq!(out[0].severity, Severity::High, "highest severity wins");
+        assert_eq!(out[0].scripts.len(), 3, "all contributing scripts listed");
+        // Different title stays separate.
+        let a = {
+            let mut m = fmap(&[("severity", "low"), ("title", "a")]);
+            m.insert("port".into(), Dynamic::from(80i64));
+            finding_from_map(&m, "x", ip, None)
+        };
+        let b = {
+            let mut m = fmap(&[("severity", "low"), ("title", "b")]);
+            m.insert("port".into(), Dynamic::from(80i64));
+            finding_from_map(&m, "x", ip, None)
+        };
+        assert_eq!(dedup_findings(vec![a, b]).len(), 2);
     }
 }

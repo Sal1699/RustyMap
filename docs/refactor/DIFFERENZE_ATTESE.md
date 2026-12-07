@@ -139,6 +139,36 @@ Misura: unit-test (risponde-a-tutto, 404 reale, soft-404 custom). Sul lab, i
 controlli `not_baseline` dovranno sopprimere i FP sui server "rispondi-a-tutto"
 (N5/N6 del corpus 0.5). NEEDS-KALI quando la Fase 2 cabla `not_baseline`.
 
+## Fase 1 — 1.7 (Finding v2)
+
+### D1g — Deduplicazione dei finding per (host, port, title)
+- **Prima:** ogni `findings.push(...)` di uno script diventava un finding
+  distinto; due script che emettevano lo stesso identico finding (stesso
+  host/porta/titolo) producevano due righe.
+- **Dopo:** i finding con lo stesso `(host, port, title)` collassano in uno
+  (severità e confidenza massime, elenco degli script che l'hanno prodotto,
+  unione delle CVE). `title` di default = nome dello script → due script
+  **diversi** restano separati (titoli diversi); si fondono solo i veri
+  duplicati. **Console byte-identica** per gli script esistenti (title = nome
+  script, stesso formato riga).
+- **Motivo:** D4 / 1.7 (un solo formato di risultato + dedup).
+- **Misura:** unit-test `dedup_merges_by_host_port_title`. Sul lab il conteggio
+  finding può **calare** solo se c'erano duplicati esatti; i 18 della 0.4 non
+  dovrebbero cambiare (titoli distinti per script). NEEDS-KALI.
+
+### D1h — `evidence` passa da redact(); enum serializzati minuscoli
+- I campi nuovi (`evidence`, `confidence`, `kind`, ecc.) compaiono solo quando
+  valorizzati (`skip_serializing_if`). `evidence` è sempre mascherata da
+  `redact()`. Nessun campo vecchio perso. Additivo.
+
+### D1i — JSON `schema_version` 1 → 2 + sezione `script_findings` (1.7b)
+- Il report JSON rinomina `schema` in `schema_version` e lo porta a **2**
+  (evoluzione sancita da 3.2/1.7), e aggiunge l'array `script_findings`
+  (Finding v2) — prima i finding degli script erano **solo console**. XML: i
+  finding sono DIFFERITI (formato nmap-compat, rischio parser). Additivo lato
+  dati host; il rename di `schema` è l'unico cambio di nome campo. NEEDS-KALI:
+  verificare che `-oJ` resti jq-parseable e che `script_findings` compaia.
+
 ## Fase 1 — 1.2 (helper nativi + moduli) — ADDITIVO
 
 Nessuna differenza di comportamento sugli script esistenti: 1.2 aggiunge solo
