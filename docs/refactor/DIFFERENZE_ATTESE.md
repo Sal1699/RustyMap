@@ -105,3 +105,26 @@ come si verifica (unit-test locale e/o lab).
 - **Misura:** unit-test `http_cache_dedups_safe_requests` (GET ripetuta = 1 sola
   richiesta di rete; POST non deduplicata). Lab: `GET /` su una porta web deve
   scendere a 1 richiesta. NEEDS-KALI.
+
+## Fase 1 — 1.1 (nome servizio + tunnel in ServiceInfo)
+
+### D1f — `ServiceInfo` ha `name` e `tunnel` (additivo)
+- **Prima:** `ServiceInfo` = {product, version, extra, banner, tls}. Nessun nome
+  di servizio; lo schema http/https veniva dedotto dal numero di porta.
+- **Dopo:** due campi nuovi, compilati dal probe che ha trovato la
+  corrispondenza (`set_service_name` in `probe()`):
+  - `name`: nome stile nmap-service-probes ("http", "ssh", "redis"…), da banner
+    (`SSH-`, `HTTP/`), poi prodotto, poi default della porta; `None` se ignoto;
+  - `tunnel`: `"ssl"` quando il servizio è dietro TLS. HTTP dietro TLS →
+    name="http", tunnel="ssl" (così `base_url` in 1.2 produce `https://`).
+- **Compat (3.2):** campi SOLO aggiunti. In `host_to_map` `name`/`tunnel`/`extra`
+  stanno **dentro** `p.service` (`p.service.name`, `p.service.tunnel`,
+  `p.service.extra`) → i campi esistenti `p.service.product/version/banner/tls`
+  restano invariati. In JSON/XML i nuovi campi compaiono solo quando presenti
+  (`skip_serializing_if = None`) → nessun output esistente cambia.
+- **Nota interpretativa:** il doc dice "esponi p.service (il nome)"; per non
+  rompere la compat (oggi `p.service` è la mappa del servizio) il nome è
+  `p.service.name`. Deviazione minima, forzata dalla 3.2, da confermare al gate.
+- **Misura:** unit-test `service_name_from_banner_product_and_port` +
+  `https_sets_http_name_and_ssl_tunnel`. Lab: HTTP su 8081 → name="http";
+  HTTPS su 9443 → name="http"+tunnel="ssl"; SSH su 2222 → name="ssh". NEEDS-KALI.

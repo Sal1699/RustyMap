@@ -15,6 +15,14 @@ pub struct ServiceInfo {
     pub banner: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub tls: Option<crate::tls_probe::TlsInfo>,
+    /// Service name (nmap-service-probes style: "http", "ssh", "redis"…), set
+    /// by the probe that matched. `None` when unidentified. (1.1)
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub name: Option<String>,
+    /// Transport tunnel, e.g. "ssl" for a service behind TLS. HTTP behind TLS
+    /// has name="http", tunnel="ssl" (base_url -> https). (1.1)
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub tunnel: Option<String>,
 }
 
 impl ServiceInfo {
@@ -711,6 +719,7 @@ fn match_ssh(text: &str) -> Option<ServiceInfo> {
         extra: proto.map(|p| format!("protocol {}", p)),
         banner: Some(format!("SSH-{}", c.get(1).map(|m| m.as_str()).unwrap_or(""))),
         tls: None,
+        ..Default::default()
     })
 }
 
@@ -730,7 +739,7 @@ fn match_signatures(data: &[u8]) -> Option<ServiceInfo> {
             let extra = s.extra_group.and_then(|g| c.get(g)).map(|m| m.as_str().trim().to_string())
                 .filter(|s| !s.is_empty());
             let banner = first_line(&text);
-            return Some(ServiceInfo { product, version, extra, banner, tls: None });
+            return Some(ServiceInfo { product, version, extra, banner, tls: None, ..Default::default() });
         }
     }
     // Fall back to user-loaded nmap-service-probes match rules.
@@ -742,6 +751,7 @@ fn match_signatures(data: &[u8]) -> Option<ServiceInfo> {
                 extra: info,
                 banner: first_line(&text),
                 tls: None,
+                ..Default::default()
             });
         }
     }
@@ -841,6 +851,7 @@ fn classify_dns_version(txt: &str) -> ServiceInfo {
         extra: Some("version.bind".to_string()),
         banner: Some(txt.to_string()),
         tls: None,
+        ..Default::default()
     }
 }
 
@@ -899,6 +910,7 @@ fn http_server_from_banner(banner: &[u8]) -> Option<ServiceInfo> {
                     extra: None,
                     banner: Some(v.to_string()),
                     tls: None,
+                    ..Default::default()
                 });
             }
         }
@@ -909,6 +921,7 @@ fn http_server_from_banner(banner: &[u8]) -> Option<ServiceInfo> {
         extra: None,
         banner: None,
         tls: None,
+        ..Default::default()
     })
 }
 
@@ -930,6 +943,124 @@ fn tls_app_payload(port: u16, sni: Option<&str>) -> Vec<u8> {
     }
 }
 
+/// nmap-services-style default service name for a well-known port (subset).
+fn default_port_name(port: u16) -> Option<&'static str> {
+    Some(match port {
+        21 => "ftp",
+        22 | 2222 => "ssh",
+        23 => "telnet",
+        25 | 587 => "smtp",
+        53 => "domain",
+        80 | 8000 | 8008 | 8080 | 8081 | 8888 => "http",
+        110 => "pop3",
+        111 => "rpcbind",
+        135 => "msrpc",
+        139 => "netbios-ssn",
+        143 => "imap",
+        443 | 8443 | 9443 => "http", // tunnelled over TLS -> tunnel="ssl"
+        445 => "microsoft-ds",
+        465 => "smtps",
+        993 => "imaps",
+        995 => "pop3s",
+        1433 => "ms-sql-s",
+        1521 => "oracle",
+        3306 => "mysql",
+        3389 => "ms-wbt-server",
+        5432 => "postgresql",
+        5900 => "vnc",
+        6379 => "redis",
+        9200 => "http", // Elasticsearch REST
+        11211 => "memcached",
+        27017 => "mongodb",
+        _ => return None,
+    })
+}
+
+/// Map a detected product string to an nmap service name.
+fn name_from_product(product: &str) -> Option<&'static str> {
+    let p = product.to_ascii_lowercase();
+    const WEB: &[&str] = &[
+        "nginx", "apache", "iis", "lighttpd", "caddy", "openresty", "tengine", "tomcat", "jetty",
+        "werkzeug", "gunicorn", "uvicorn", "hypercorn", "envoy", "traefik", "cowboy", "kestrel",
+        "elasticsearch", "couchdb", "http",
+    ];
+    if WEB.iter().any(|w| p.contains(w)) {
+        return Some("http");
+    }
+    if p.contains("openssh") || p.contains("dropbear") || p.contains("ssh") {
+        return Some("ssh");
+    }
+    if p.contains("redis") {
+        return Some("redis");
+    }
+    if p.contains("mariadb") || p.contains("mysql") {
+        return Some("mysql");
+    }
+    if p.contains("postgresql") {
+        return Some("postgresql");
+    }
+    if p.contains("mongodb") {
+        return Some("mongodb");
+    }
+    if p.contains("memcached") {
+        return Some("memcached");
+    }
+    if p.contains("microsoft sql server") {
+        return Some("ms-sql-s");
+    }
+    if p.contains("terminal services") || p.contains("(rdp)") {
+        return Some("ms-wbt-server");
+    }
+    if p.contains("smb") {
+        return Some("microsoft-ds");
+    }
+    if p.contains("windows rpc") {
+        return Some("msrpc");
+    }
+    if p.contains("imap") {
+        return Some("imap");
+    }
+    if p.contains("rabbitmq") {
+        return Some("amqp");
+    }
+    if p.contains("mqtt") {
+        return Some("mqtt");
+    }
+    None
+}
+
+/// Fill `name`/`tunnel` from the evidence gathered (1.1). `tunnel = "ssl"` when
+/// the service was reached through TLS; the name is taken from the banner,
+/// then the product, then the port default. Leaves `name = None` when nothing
+/// identifies the service.
+fn set_service_name(info: &mut ServiceInfo, port: u16) {
+    if info.tls.is_some() && info.tunnel.is_none() {
+        info.tunnel = Some("ssl".to_string());
+    }
+    if info.name.is_some() {
+        return;
+    }
+    if let Some(b) = &info.banner {
+        if b.starts_with("SSH-") {
+            info.name = Some("ssh".into());
+            return;
+        }
+        if b.contains("HTTP/") {
+            info.name = Some("http".into());
+            return;
+        }
+    }
+    if let Some(p) = &info.product {
+        if let Some(n) = name_from_product(p) {
+            info.name = Some(n.into());
+            return;
+        }
+    }
+    if let Some(n) = default_port_name(port) {
+        info.name = Some(n.into());
+    }
+}
+
 pub async fn probe(
     ip: IpAddr,
     port: u16,
@@ -943,15 +1074,17 @@ pub async fn probe(
     // not a connect banner — this is how nmap names dnsmasq/BIND/etc. The
     // generic HTTP/null probes would otherwise leave it as a bare "domain".
     if port == 53 {
-        if let Some(info) = dns_version_probe(addr, timeout_dur).await {
+        if let Some(mut info) = dns_version_probe(addr, timeout_dur).await {
+            set_service_name(&mut info, port);
             return Some(info);
         }
     }
 
     // Binary-only protocols (SMB / MSRPC) never emit a printable banner,
     // so hand them to the dedicated binary probe first (lab bug B2).
-    if let Some(info) = crate::binary_probe::probe(ip, port, timeout_dur).await {
+    if let Some(mut info) = crate::binary_probe::probe(ip, port, timeout_dur).await {
         if !info.is_empty() {
+            set_service_name(&mut info, port);
             return Some(info);
         }
     }
@@ -1017,10 +1150,14 @@ pub async fn probe(
                 }
             }
             info.tls = Some(tls);
+            set_service_name(&mut info, port);
             return Some(info);
         }
     }
-    best
+    best.map(|mut info| {
+        set_service_name(&mut info, port);
+        info
+    })
 }
 
 /// Fase 32 send-directives: replay the loaded `nmap-service-probes` payloads
@@ -1235,5 +1372,49 @@ mod tests {
         let info = classify_dns_version("9.16.1-Ubuntu");
         assert_eq!(info.product.as_deref(), Some("ISC BIND"));
         assert_eq!(info.version.as_deref(), Some("9.16.1"));
+    }
+
+    // ── 1.1 service name / tunnel inference ──────────────────────────────
+    fn named(port: u16, product: Option<&str>, banner: Option<&str>, tls: bool) -> ServiceInfo {
+        let mut info = ServiceInfo {
+            product: product.map(String::from),
+            banner: banner.map(String::from),
+            ..Default::default()
+        };
+        if tls {
+            info.tls = Some(crate::tls_probe::TlsInfo::default());
+        }
+        set_service_name(&mut info, port);
+        info
+    }
+
+    #[test]
+    fn service_name_from_banner_product_and_port() {
+        // Banner wins (most specific).
+        assert_eq!(named(2222, None, Some("SSH-2.0-OpenSSH_9.6"), false).name.as_deref(), Some("ssh"));
+        assert_eq!(named(8080, None, Some("HTTP/1.1 200 OK"), false).name.as_deref(), Some("http"));
+        // Product next.
+        assert_eq!(named(12345, Some("nginx"), None, false).name.as_deref(), Some("http"));
+        assert_eq!(named(12345, Some("Redis"), None, false).name.as_deref(), Some("redis"));
+        assert_eq!(named(12345, Some("MariaDB"), None, false).name.as_deref(), Some("mysql"));
+        // Port default last.
+        assert_eq!(named(8081, None, None, false).name.as_deref(), Some("http"));
+        assert_eq!(named(2222, None, None, false).name.as_deref(), Some("ssh"));
+        // Unknown port, no evidence -> None.
+        assert_eq!(named(49999, None, None, false).name, None);
+    }
+
+    #[test]
+    fn https_sets_http_name_and_ssl_tunnel() {
+        // HTTP behind TLS on 9443: name="http", tunnel="ssl" (base_url -> https).
+        let info = named(9443, Some("nginx"), None, true);
+        assert_eq!(info.name.as_deref(), Some("http"));
+        assert_eq!(info.tunnel.as_deref(), Some("ssl"));
+        // Even with no product, a canonical TLS web port defaults to http+ssl.
+        let bare = named(9443, None, None, true);
+        assert_eq!(bare.name.as_deref(), Some("http"));
+        assert_eq!(bare.tunnel.as_deref(), Some("ssl"));
+        // A plain (non-TLS) port has no tunnel.
+        assert_eq!(named(8081, None, None, false).tunnel, None);
     }
 }

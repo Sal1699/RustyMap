@@ -289,6 +289,7 @@ mod tests {
                 extra: None,
                 banner: None,
                 tls: None,
+                ..Default::default()
             }),
         };
         let m = service_to_map("10.0.0.5", &p, "engagement");

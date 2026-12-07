@@ -902,6 +902,20 @@ fn host_to_map(h: &HostResult) -> Map {
                     "banner".into(),
                     svc.banner.clone().map(Dynamic::from).unwrap_or(Dynamic::UNIT),
                 );
+                // 1.1: service name + tunnel + extra (kept inside `service` so
+                // existing `p.service.product/version/banner/tls` stay intact).
+                sm.insert(
+                    "name".into(),
+                    svc.name.clone().map(Dynamic::from).unwrap_or(Dynamic::UNIT),
+                );
+                sm.insert(
+                    "tunnel".into(),
+                    svc.tunnel.clone().map(Dynamic::from).unwrap_or(Dynamic::UNIT),
+                );
+                sm.insert(
+                    "extra".into(),
+                    svc.extra.clone().map(Dynamic::from).unwrap_or(Dynamic::UNIT),
+                );
                 if let Some(tls) = &svc.tls {
                     let mut tm = Map::new();
                     tm.insert(

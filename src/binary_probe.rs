@@ -102,6 +102,7 @@ async fn rdp(ip: IpAddr, port: u16, dur: Duration) -> Option<ServiceInfo> {
         extra: Some(security.to_string()),
         banner: Some("RDP".to_string()),
         tls: None,
+        ..Default::default()
     })
 }
 
@@ -158,6 +159,7 @@ async fn smb(ip: IpAddr, port: u16, dur: Duration) -> Option<ServiceInfo> {
         extra: if extras.is_empty() { None } else { Some(extras.join("; ")) },
         banner,
         tls: None,
+        ..Default::default()
     })
 }
 
@@ -348,6 +350,7 @@ async fn msrpc(ip: IpAddr, port: u16, dur: Duration) -> Option<ServiceInfo> {
         ),
         banner: Some("MSRPC (DCE/RPC)".to_string()),
         tls: None,
+        ..Default::default()
     })
 }
 
