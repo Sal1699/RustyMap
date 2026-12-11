@@ -26,7 +26,7 @@ pub enum Severity {
 }
 impl Severity {
     /// Lenient parse of a script-supplied severity string.
-    fn parse_lenient(s: &str) -> Option<Self> {
+    pub(crate) fn parse_lenient(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "info" | "informational" => Some(Severity::Info),
             "low" => Some(Severity::Low),
@@ -59,7 +59,7 @@ pub enum Confidence {
     Certain,
 }
 impl Confidence {
-    fn parse_lenient(s: &str) -> Option<Self> {
+    pub(crate) fn parse_lenient(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "tentative" => Some(Confidence::Tentative),
             "firm" => Some(Confidence::Firm),
@@ -84,7 +84,7 @@ pub enum Kind {
     Verify,
 }
 impl Kind {
-    fn parse_lenient(s: &str) -> Option<Self> {
+    pub(crate) fn parse_lenient(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "banner" => Some(Kind::Banner),
             "detect" => Some(Kind::Detect),

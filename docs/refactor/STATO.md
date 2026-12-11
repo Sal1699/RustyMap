@@ -44,6 +44,19 @@ Branch: `refactor/fase-1-engine` (da `refactor/fase-0-baseline`@`9bac02d`; Fase 
 
 **P3 (Grafana FN) causa confermata:** nx-guard in `http-grafana-login.rhai:19` scambia il 302 della pagina-nonsense per 200 perché i redirect sono seguiti → la sonda nx va a `/login` (200, contiene "grafana") → `continue`. Fix: la sonda nx userà `http_request(#{follow:false})` (abilitato da 1.3a). Correzione script = commit dedicato dopo 1.3a, documentata in `DIFFERENZE_ATTESE.md`.
 
+## Fase 2 — piano (2026-12-11, segue il documento)
+
+Branch: `refactor/fase-2-signatures` (da `refactor/fase-1-engine`@`6569cda`). Obiettivo: ~490 script "porta fissa" → firme TOML dichiarative valutate da un motore nativo (sopra il livello HTTP/cache/soft-404 di Fase 1). Rhai resta per i ~110 con logica vera.
+
+**Ordine + commit atomici:**
+- **2.1a — schema + motore firme: FATTO.** `src/signatures.rs` (~590 righe): schema serde `deny_unknown_fields` (http-form `[sig.match] any/all` + `[sig.extract]`; banner-form flat `source/regex/product/version`), `Signatures::parse_str` valida (id vuoto, severity/kind/confidence/safety, service|ports_hint obbligatori, regex compilate una volta, id duplicati) con errori `file: id: campo`, compila in forma `CompiledSig` (regex pre-compilate). Valutatore PURO su `SigTarget` (service + banner/product/version/svc_text + favicon_hash + mappa path→`SigResp`{status,body,headers,title,looks_like_404}): matcher `status`/`words`/`all_words`/`none_words` (part body|header|title|all), `regex`, `header{name,regex}`, `json` (impl propria serde_json, dotted-path, uguaglianza + `"*"`=esistenza), `favicon_hash`, `not_baseline`, `any`/`all` annidabili; banner-form con `$1` capture→product/version; `extract` version via json_path/regex + cpe `{version}`. Emette `Finding` v2 (riuso). `paths_for_service`+`names` per 2.1b. **9 unit-test** (ogni matcher, combo, errori di schema, grafana end-to-end). Modulo ancora NON cablato nello scan (→2.1b) → `#![allow(dead_code)]` temporaneo (come npcap.rs), rimosso in 2.1b. Nessuna dep nuova (toml/serde_json/regex già).
+- **2.1b — cablaggio + selezione (prossimo):** firme in `signatures/<cat>/*.toml` embeddate (come gli script) + `--signatures <dir>` utente; per-porta raccoglie `(metodo,path)` dalle firme compatibili → 1 richiesta ciascuna (cache 1.3b + follow:false) → valuta tutte in memoria; `--script` accetta id/alias/categoria/glob anche per le firme; Finding v2 + dedup condivisi.
+- **2.2 — convertitore `cargo xtask sig-migrate`:** usa i 5 schemi di `SCHEMI.md`; match esatto → TOML, altrimenti skip con motivo; `docs/refactor/migrazione.md` (convertiti/saltati/ambigui). Niente conversione manuale in blocco.
+- **2.3 — test differenziale:** vecchio script vs nuova firma sullo stesso input (Replay: fixture lab se esistono, altrimenti sintetiche pos/neg). Modalità compatibilità (parità 100%) + corretta (diff in `DIFFERENZE_ATTESE.md`). Confronto su `(host,port,title,severity,product,version)`.
+- **2.4 — rimozione `.rhai` migrati:** SOLO con parità verificata **+ conferma esplicita dell'utente** (elenco file). Alias restano. → STOP/chiedo.
+
+Deps: `toml` (già presente), regex/serde (già). `json` matcher = impl propria (niente dep). **Gate Fase 2:** #firme + #script rimasti, risultati differenziale, richieste/porta, tempo fase.
+
 ## Mappa del codice (ricognizione sez. 4, nomi/percorsi reali)
 
 1. **Crate** — SOLO binario: **non esiste `src/lib.rs`**; ~160 `mod` dichiarati in `src/main.rs`. → **D0 si applica** (i test in `tests/` non possono importare `scripting`).

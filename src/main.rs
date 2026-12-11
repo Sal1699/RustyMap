@@ -55,6 +55,7 @@ mod raw_scan;
 mod report;
 mod scanner;
 mod scripting;
+mod signatures;
 mod sarif;
 mod self_test;
 mod service_probe;
