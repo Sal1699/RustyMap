@@ -12,7 +12,12 @@ struct JsonPort {
     port: u16,
     protocol: &'static str,
     state: &'static str,
-    service: &'static str,
+    /// Service name: the detected `ServiceInfo.name` when `-sV` named it (1.1),
+    /// else the port-based lookup. String (not &str) to carry the detected name.
+    service: String,
+    /// Transport tunnel ("ssl") when the service is behind TLS (1.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tunnel: Option<String>,
     /// Plain-language description of the service (rich output parity).
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<&'static str>,
@@ -128,7 +133,14 @@ fn host_to_json(h: &HostResult) -> JsonHost {
                     port: p.port,
                     protocol: "tcp",
                     state: p.state.as_str(),
-                    service: service_name(p.port).unwrap_or("unknown"),
+                    // 1.1: prefer the detected service name; fall back to the
+                    // port-based lookup when -sV didn't name the service.
+                    service: p
+                        .service
+                        .as_ref()
+                        .and_then(|s| s.name.clone())
+                        .unwrap_or_else(|| service_name(p.port).unwrap_or("unknown").to_string()),
+                    tunnel: p.service.as_ref().and_then(|s| s.tunnel.clone()),
                     note: desc.map(|d| d.text),
                     risk: desc.map(|d| match d.risk {
                         portdesc::Risk::High => "high",
@@ -349,5 +361,22 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["schema_version"], 2);
         assert_eq!(v["script_findings"][0]["port"], 6379);
+    }
+
+    #[test]
+    fn json_service_uses_detected_name_and_tunnel() {
+        use crate::service_probe::ServiceInfo;
+        // Detected http+ssl on a non-standard port -> JSON reflects the service,
+        // not the port number (1.1).
+        let mut h = host_with_ports([10, 0, 0, 7], vec![8443]);
+        h.ports[0].service =
+            Some(ServiceInfo { name: Some("http".into()), tunnel: Some("ssl".into()), ..Default::default() });
+        let json = to_jsonl_string(std::slice::from_ref(&h)).unwrap();
+        assert!(json.contains("\"service\":\"http\""), "detected name used: {json}");
+        assert!(json.contains("\"tunnel\":\"ssl\""), "tunnel serialized");
+        // No detected service -> falls back to the port-based lookup.
+        let h2 = host_with_ports([10, 0, 0, 8], vec![22]);
+        let json2 = to_jsonl_string(std::slice::from_ref(&h2)).unwrap();
+        assert!(json2.contains("\"service\":\"ssh\""), "port-based fallback: {json2}");
     }
 }

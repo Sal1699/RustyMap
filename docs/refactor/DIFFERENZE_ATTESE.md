@@ -125,6 +125,14 @@ come si verifica (unit-test locale e/o lab).
 - **Nota interpretativa:** il doc dice "esponi p.service (il nome)"; per non
   rompere la compat (oggi `p.service` è la mappa del servizio) il nome è
   `p.service.name`. Deviazione minima, forzata dalla 3.2, da confermare al gate.
+- **Follow-up 1.1-JSON (dopo lab Fase 1):** il lab ha notato che il campo JSON
+  `service` veniva dal lookup per-porta (`service_name(p.port)`), non da
+  `ServiceInfo.name`. Ora `json_out` preferisce il nome **rilevato**
+  (`ServiceInfo.name`) e aggiunge `tunnel`, con fallback al lookup per-porta
+  quando `-sV` non ha nominato il servizio. Il valore del campo `service` può
+  quindi cambiare per le porte con servizio rilevato (es. 8080 "http-alt"→"http"):
+  è l'intento di 1.1 (servizio, non numero di porta). Porte senza `-sV` =
+  invariate. NEEDS-KALI (minore): ri-verifica `jq '.hosts[].ports[].service'`.
 - **Misura:** unit-test `service_name_from_banner_product_and_port` +
   `https_sets_http_name_and_ssl_tunnel`. Lab: HTTP su 8081 → name="http";
   HTTPS su 9443 → name="http"+tunnel="ssl"; SSH su 2222 → name="ssh". NEEDS-KALI.
