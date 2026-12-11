@@ -7,10 +7,6 @@
 //! network fetching + cache + soft-404 live above this module (Fase 1); the
 //! evaluator here is pure, so every matcher is unit-testable offline.
 //!
-//! 2.1a lands the engine but does not yet cable it into the scan (that is
-//! 2.1b), so the public API is exercised only by the unit tests below for now.
-#![allow(dead_code)] // remove/narrow in 2.1b once the scan layer calls this
-
 use crate::scripting::{Confidence, Finding, Kind, Severity};
 use regex::Regex;
 use serde::Deserialize;
@@ -193,7 +189,11 @@ struct Extract {
 
 struct CompiledSig {
     id: String,
+    // Wired by the `--script` sig-selection + Phase 2 gate report (builtin sigs
+    // are empty until the 2.2 converter, so these have no reader yet).
+    #[allow(dead_code)]
     aliases: Vec<String>,
+    #[allow(dead_code)]
     category: String,
     kind: Kind,
     severity: Severity,
@@ -201,7 +201,9 @@ struct CompiledSig {
     #[allow(dead_code)]
     safety: String,
     service: Vec<String>, // lowercased; empty = any service
+    #[allow(dead_code)]
     ports_hint: Vec<u16>,
+    #[allow(dead_code)]
     references: Vec<String>,
     message: String,
     body: Body,
@@ -381,6 +383,8 @@ impl Signatures {
         Ok(Signatures { sigs })
     }
 
+    /// Number of loaded signatures (for the Phase 2 gate report).
+    #[allow(dead_code)] // reader lands with the gate report / converter output
     pub fn len(&self) -> usize {
         self.sigs.len()
     }
@@ -389,6 +393,7 @@ impl Signatures {
     }
 
     /// All ids + aliases (for `--script` selection).
+    #[allow(dead_code)] // wired when --script accepts sig ids/aliases (builtin sigs exist)
     pub fn names(&self) -> Vec<String> {
         let mut v = Vec::new();
         for s in &self.sigs {
@@ -415,6 +420,15 @@ impl Signatures {
         out
     }
 
+    /// True if any sig compatible with `service` uses a `favicon_hash` matcher,
+    /// so the scan layer only pays for the favicon fetch when it's needed.
+    pub fn needs_favicon(&self, service: &str) -> bool {
+        self.sigs.iter().any(|s| {
+            s.matches_service(service)
+                && matches!(&s.body, Body::Http(c) if cond_uses_favicon(c))
+        })
+    }
+
     /// Evaluate every compatible sig against the target, returning findings.
     pub fn evaluate(&self, t: &SigTarget) -> Vec<Finding> {
         let svc = t.service.as_deref().unwrap_or("").to_ascii_lowercase();
@@ -437,6 +451,66 @@ fn collect_paths(c: &Cond, out: &mut Vec<String>) {
     }
     for sub in c.any.iter().chain(c.all.iter()) {
         collect_paths(sub, out);
+    }
+}
+
+fn cond_uses_favicon(c: &Cond) -> bool {
+    c.favicon_hash.is_some() || c.any.iter().chain(c.all.iter()).any(cond_uses_favicon)
+}
+
+/// Built-in signatures embedded in the binary. The manifest is populated by the
+/// `sig-migrate` converter (2.2); empty for now (2.1b lands only the plumbing).
+pub fn builtin() -> Signatures {
+    // 2.2 will add: Signatures::parse_str(include_str!("../signatures/<cat>/<f>.toml"), ..)
+    Signatures { sigs: Vec::new() }
+}
+
+impl Signatures {
+    /// An empty set (e.g. `--no-builtin-scripts` with no `--signatures`).
+    pub fn empty() -> Signatures {
+        Signatures { sigs: Vec::new() }
+    }
+}
+
+impl Signatures {
+    /// Load + validate every `*.toml` under a directory (recursively), merging
+    /// all signature sets. Used by `--signatures <dir>`.
+    pub fn load_dir(dir: &std::path::Path) -> Result<Signatures, String> {
+        let mut all = Signatures { sigs: Vec::new() };
+        let mut stack = vec![dir.to_path_buf()];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(d) = stack.pop() {
+            let rd = std::fs::read_dir(&d).map_err(|e| format!("read {}: {e}", d.display()))?;
+            let mut entries: Vec<_> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+            entries.sort();
+            for p in entries {
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().and_then(|x| x.to_str()) == Some("toml") {
+                    let text = std::fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
+                    let set = Signatures::parse_str(&text, &p.display().to_string())?;
+                    for s in set.sigs {
+                        if !seen.insert(s.id.clone()) {
+                            return Err(format!("duplicate sig id '{}' across files", s.id));
+                        }
+                        all.sigs.push(s);
+                    }
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    /// Append another set's signatures (built-in + user), rejecting id clashes.
+    pub fn merge(&mut self, other: Signatures) -> Result<(), String> {
+        let existing: std::collections::HashSet<&str> = self.sigs.iter().map(|s| s.id.as_str()).collect();
+        for s in &other.sigs {
+            if existing.contains(s.id.as_str()) {
+                return Err(format!("duplicate sig id '{}'", s.id));
+            }
+        }
+        self.sigs.extend(other.sigs);
+        Ok(())
     }
 }
 

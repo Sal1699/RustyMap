@@ -3619,6 +3619,43 @@ async fn run(mut args: Cli) -> Result<()> {
             Err(e) => eprintln!("[!] script task panicked: {}", e),
         }
     }
+    // 2.1b: declarative signatures (built-in + --signatures), evaluated like
+    // scripts and merged into the same finding stream. Built-ins are empty
+    // until the 2.2 converter populates them; --signatures loads user sigs now.
+    {
+        let mut sigs = if args.no_builtin_scripts {
+            signatures::Signatures::empty()
+        } else {
+            signatures::builtin()
+        };
+        if let Some(dir) = &args.signatures {
+            match signatures::Signatures::load_dir(std::path::Path::new(dir)) {
+                Ok(user) => {
+                    if let Err(e) = sigs.merge(user) {
+                        eprintln!("[!] signatures: {}", e);
+                    }
+                }
+                Err(e) => eprintln!("[!] signatures: {}", e),
+            }
+        }
+        if !sigs.is_empty() && !script_sweep && (scripts_in_context || args.signatures.is_some()) {
+            let sorted_for_sigs = sorted.clone();
+            let args_for_sigs = parsed_args.clone();
+            let sig_findings = tokio::task::spawn_blocking(move || {
+                scripting::run_signatures(&sigs, &sorted_for_sigs, &args_for_sigs)
+            })
+            .await
+            .unwrap_or_default();
+            if !stdout_sink {
+                scripting::print_findings(&sig_findings);
+            }
+            if !sig_findings.is_empty() {
+                audit.event("signatures_run", json!({ "count": sig_findings.len() }));
+                exit::note_findings(true);
+            }
+            script_findings.extend(sig_findings);
+        }
+    }
     if args.script_stats && !stdout_sink {
         scripting::print_script_stats();
     }

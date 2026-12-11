@@ -587,6 +587,11 @@ pub struct Cli {
     #[arg(long = "script-concurrency", default_value_t = 0)]
     pub script_concurrency: usize,
 
+    /// Load declarative signatures (*.toml, recursive) from a directory, in
+    /// addition to the built-ins. Evaluated like scripts (Fase 2).
+    #[arg(long = "signatures", value_name = "DIR")]
+    pub signatures: Option<String>,
+
     /// Append to output files instead of overwriting
     #[arg(long = "append-output")]
     pub append_output: bool,

@@ -2853,6 +2853,106 @@ pub fn run_scripts(
     Ok(run_all(scripts, hosts, script_args))
 }
 
+/// 2.1b: evaluate declarative signatures against the scanned hosts. Fetches the
+/// paths the compatible sigs want (once each, via the shared client + 1.3b
+/// cache, follow:false), builds the per-port SigTarget, and evaluates — sharing
+/// the warm cache with the script phase. Returns deduped Finding v2.
+pub fn run_signatures(
+    sigs: &crate::signatures::Signatures,
+    hosts: &[HostResult],
+    script_args: &[(String, String)],
+) -> Vec<Finding> {
+    use crate::signatures::{SigResp, SigTarget};
+    if sigs.is_empty() {
+        return Vec::new();
+    }
+    scope_init(hosts);
+    http_cfg_from_args(script_args);
+    let timeout = Duration::from_millis(5000);
+    let mut findings = Vec::new();
+    for h in hosts {
+        if !h.up {
+            continue;
+        }
+        let _guard = ScriptGuard::enter("sig-eval", Some(h.target.ip));
+        let ip = h.target.ip.to_string();
+        let hoststr = if ip.contains(':') { format!("[{ip}]") } else { ip };
+        for p in &h.ports {
+            if p.state.as_str() != "open" {
+                continue;
+            }
+            let svc_name = p.service.as_ref().and_then(|s| s.name.clone());
+            let svc_l = svc_name.clone().unwrap_or_default().to_ascii_lowercase();
+            let is_web = matches!(svc_l.as_str(), "http" | "https" | "http-proxy" | "http-alt" | "https-alt");
+            let scheme = match &p.service {
+                Some(s)
+                    if s.tunnel.as_deref() == Some("ssl")
+                        || s.name.as_deref() == Some("https")
+                        || s.tls.is_some() =>
+                {
+                    "https"
+                }
+                _ => "http",
+            };
+            let base = format!("{scheme}://{hoststr}:{}", p.port);
+            let mut responses = HashMap::new();
+            if is_web {
+                let mut paths = sigs.paths_for_service(&svc_l);
+                if !paths.iter().any(|x| x == "/") {
+                    paths.push("/".to_string());
+                }
+                for path in &paths {
+                    let o =
+                        http_exchange(reqwest::Method::GET, &format!("{base}{path}"), &[], None, None, false, timeout);
+                    if o.status == 0 {
+                        continue;
+                    }
+                    let (status, body, headers, title) =
+                        (o.status as u16, o.body.clone(), o.headers_string.clone(), o.title.clone());
+                    let m = o.into_map();
+                    let looks_like_404 = looks_like_404_impl(&m, soft404_threshold());
+                    responses.insert(path.clone(), SigResp { status, body, headers, title, looks_like_404 });
+                }
+            }
+            let favicon_hash = if is_web && sigs.needs_favicon(&svc_l) {
+                let fh = favicon_hash_impl(&base);
+                (fh != 0).then_some(fh)
+            } else {
+                None
+            };
+            let (banner, product, version, svc_text) = match &p.service {
+                Some(s) => {
+                    let mut parts = Vec::new();
+                    for x in [&s.product, &s.version, &s.extra, &s.banner].into_iter().flatten() {
+                        parts.push(x.clone());
+                    }
+                    (
+                        s.banner.clone().unwrap_or_default(),
+                        s.product.clone().unwrap_or_default(),
+                        s.version.clone().unwrap_or_default(),
+                        parts.join(" ").to_ascii_lowercase(),
+                    )
+                }
+                None => (String::new(), String::new(), String::new(), String::new()),
+            };
+            let target = SigTarget {
+                host: Some(h.target.ip),
+                hostname: h.target.hostname.clone(),
+                port: p.port,
+                service: svc_name,
+                banner,
+                product,
+                version,
+                svc_text,
+                favicon_hash,
+                responses,
+            };
+            findings.extend(sigs.evaluate(&target));
+        }
+    }
+    dedup_findings(findings)
+}
+
 /// Mask secrets in finding evidence (1.7 redact): keep the key and the first
 /// 4 chars of the value, then truncate to 512 bytes on a UTF-8 boundary.
 fn redact(input: &str) -> String {
@@ -3843,5 +3943,41 @@ mod tests {
         let out = run_all(scripts, &hosts, &[]);
         assert_eq!(out.len(), 1, "the erroring script does not stop the good one");
         assert_eq!(out[0].title, "good");
+    }
+
+    // ── 2.1b signature evaluation against a live (loopback) server ────────
+    #[test]
+    fn run_signatures_against_live_server() {
+        let _g = NetTestGuard::new();
+        let (port, _c, _r) = serve(|path| match path {
+            "/" => resp("200 OK", &[], "<html><title>Welcome</title>nginx server here</html>"),
+            _ => resp("404 Not Found", &[], ""),
+        });
+        use crate::scanner::{PortResult, PortState};
+        use crate::service_probe::ServiceInfo;
+        use crate::target::Target;
+        let host = HostResult {
+            target: Target { ip: "127.0.0.1".parse().unwrap(), hostname: None, zone: None },
+            up: true,
+            ports: vec![PortResult {
+                port,
+                state: PortState::Open,
+                rtt: Duration::from_millis(1),
+                service: Some(ServiceInfo { name: Some("http".into()), ..Default::default() }),
+            }],
+            elapsed: Duration::from_millis(1),
+            os: None,
+            device: None,
+            mac: None,
+        };
+        let sigs = crate::signatures::Signatures::parse_str(
+            "[[sig]]\nid=\"http-nginx-x\"\nseverity=\"info\"\nservice=[\"http\"]\n[sig.match]\nall=[{ path=\"/\", status=[200], all_words=[\"nginx\"] }]",
+            "test",
+        )
+        .unwrap();
+        let f = run_signatures(&sigs, &[host], &[]);
+        assert_eq!(f.len(), 1, "signature matched the live server");
+        assert_eq!(f[0].title, "http-nginx-x");
+        assert_eq!(f[0].port, Some(port));
     }
 }
