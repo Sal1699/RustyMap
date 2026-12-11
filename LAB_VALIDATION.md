@@ -252,3 +252,64 @@ handling, o risposta diversa dalla curl). → **issue aperto #1** (vedi Gate).
 2. **N4 CVE-correlator sovrasta old-openssh backport** (by design, non 0.6). Il
    correlator e lo script emettono a livelli diversi; la riconciliazione dei
    finding duplicati è lavoro di Fase 4 (Finding v2 + de-dup/precedenza).
+
+---
+
+## Refactor scripting — Fase 1 (2026-12-11)
+
+**Branch:** `refactor/fase-1-engine` (HEAD = `fd9cca2`). **PRIMA** = `main`@v0.132.0
+(baseline 0.4: 1126 req, 13.24s). Lab Kali eseguito dall'utente.
+
+### 1) Richieste/porta + tempi — PRIMA vs DOPO
+
+| Metrica | PRIMA (Fase 0) | DOPO (Fase 1) | Delta |
+|---------|----------------|---------------|-------|
+| Richieste porta 80 | 1125 | **310** | **-72%** (3.6×) |
+| Richieste porta 3306 | 1 | 1 | invariato |
+| TOTALE req | 1126 | **311** (308 HTTP + 3 TCP) | **-72%** |
+| Bytes | 670 953 | **145 677** | **-78%** |
+| Tempo scan | 13.24s | **5.25s** | **2.5× speedup** |
+
+Cache HTTP (1.3b) riduce `GET /` a 1 richiesta per URL. Nessuno script oltre 31s
+(deadline 30s + 1s); il più lento `http-trace-enabled` 6094ms (timeout TCP, invariato).
+> **PASS** — 72% richieste in meno, 2.5× più veloce.
+
+### 2) JSON schema v2 + script_findings
+`schema_version: 2`, `script_findings: 13 entries`, jq-parseable, Finding v2
+(severity/confidence/kind/title/scripts[]). > **PASS.**
+
+### 3) P3 Grafana (era FN in Fase 0)
+`[info] 172.17.0.4:8080 (http-grafana-login) — Grafana detected`. Da **0 a 1**
+finding (fix 1.3a `follow:false` sulla sonda nx). > **PASS.**
+
+### 4) Nome servizio (1.1)
+Nomi corretti a runtime Rhai (`p.service.name`: 80→http, 22→ssh, 3306→mysql,
+8080→http-alt) e in console. **PARZIALE in JSON:** `json_out.rs` riempie il campo
+`service` dal lookup per-porta, non da `ServiceInfo.name` → chiuso nel follow-up
+1.1-JSON (serializza name/tunnel dal ServiceInfo rilevato). Obiettivo del motore
+(script vedono il nome) = raggiunto.
+
+### 5) Nuovi flag
+`--script-concurrency 1` e `16` OK; **seq vs par diff IDENTICO (0 differenze)**;
+`--script-timeout 5` OK; `--script-arg http.follow=false` OK. > **PASS.**
+
+### 6) Diff risultati PRIMA/DOPO
+Unica differenza console: `http-server-tech` da 18→17 finding (i due finding
+`http-server-tech` su stesso host:porta — Server: e X-Powered-By: — avevano lo
+stesso title → dedup D1g ne tiene uno). JSON: `script_findings` aggiunto (D1i).
+**Tutte le differenze sono volute (D1a–D1m).** > **PASS.**
+
+### Gate Fase 1 — **PASS**
+
+| Criterio | Esito |
+|----------|-------|
+| Richieste/porta scese vs 0.4 | PASS (1125→310, -72%) |
+| Fase script più veloce | PASS (13.24s→5.25s, 2.5×) |
+| Nessuno script oltre timeout+1s | PASS (max 6.1s) |
+| Diff = solo differenze volute | PASS (1 diff = D1g) |
+| P3 Grafana 0→1 | PASS |
+| -oJ schema_version=2 + script_findings | PASS (13 entries) |
+| 8081→http / 2222→ssh / 9443→http+ssl | PASS a Rhai/console; JSON chiuso nel follow-up 1.1-JSON |
+| seq==par | PASS (0 diff) |
+
+Output grezzo (oscurato) in `docs/refactor/fase1/` sul lab.
