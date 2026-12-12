@@ -1,0 +1,18 @@
+# signatures/ai.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "ollama-exposed"
+aliases = ["ollama-exposed"]
+description = "Detect an exposed Ollama LLM server (unauth model pull/run)"
+category = "ai"
+kind = "detect"
+severity = "high"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [80, 8080, 11434]
+message = "Ollama LLM server exposed without auth — anyone can pull/run models and consume GPU/CPU"
+[sig.match]
+all = [{ path = "/", all_words = ["ollama is running"] }]
+

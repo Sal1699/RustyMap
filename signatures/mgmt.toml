@@ -1,0 +1,19 @@
+# signatures/mgmt.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "vmware-vsphere-8443"
+aliases = ["vmware-vsphere-8443"]
+description = "VMware vSphere/mgmt"
+category = "mgmt"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8443]
+message = "VMware vSphere/mgmt"
+source = "svc_text"
+regex = '(?i)vmware'
+product = "vmware"
+

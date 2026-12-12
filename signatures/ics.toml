@@ -1,0 +1,99 @@
+# signatures/ics.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "bacnet-banner-info"
+aliases = ["bacnet-banner-info"]
+description = "BACnet service"
+category = "ics"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [47808]
+message = "BACnet service"
+source = "svc_text"
+regex = '(?i)bacnet'
+product = "bacnet"
+
+[[sig]]
+id = "dnp3-banner-info"
+aliases = ["dnp3-banner-info"]
+description = "DNP3 service"
+category = "ics"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [20000]
+message = "DNP3 service"
+source = "svc_text"
+regex = '(?i)dnp3'
+product = "dnp3"
+
+[[sig]]
+id = "ethernetip-banner-info"
+aliases = ["ethernetip-banner-info"]
+description = "EtherNet/IP"
+category = "ics"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [44818]
+message = "EtherNet/IP"
+source = "svc_text"
+regex = '(?i)ethernet/ip'
+product = "ethernet/ip"
+
+[[sig]]
+id = "iec104-banner-info"
+aliases = ["iec104-banner-info"]
+description = "IEC 60870-5-104"
+category = "ics"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [2404]
+message = "IEC 60870-5-104"
+source = "svc_text"
+regex = '(?i)iec'
+product = "iec"
+
+[[sig]]
+id = "modbus-banner-info"
+aliases = ["modbus-banner-info"]
+description = "Modbus service"
+category = "ics"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [502]
+message = "Modbus service"
+source = "svc_text"
+regex = '(?i)modbus'
+product = "modbus"
+
+[[sig]]
+id = "s7-banner-info"
+aliases = ["s7-banner-info"]
+description = "Siemens S7"
+category = "ics"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [102]
+message = "Siemens S7"
+source = "svc_text"
+regex = '(?i)s7'
+product = "s7"
+

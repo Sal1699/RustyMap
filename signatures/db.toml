@@ -1,0 +1,99 @@
+# signatures/db.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "clickhouse-native"
+aliases = ["clickhouse-native"]
+description = "ClickHouse native protocol"
+category = "db"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9000]
+message = "ClickHouse native protocol"
+source = "svc_text"
+regex = '(?i)clickhouse'
+product = "clickhouse"
+
+[[sig]]
+id = "mongodb-banner"
+aliases = ["mongodb-banner"]
+description = "MongoDB server"
+category = "db"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [27017]
+message = "MongoDB server"
+source = "svc_text"
+regex = '(?i)mongodb'
+product = "mongodb"
+
+[[sig]]
+id = "mysql-mariadb"
+aliases = ["mysql-mariadb"]
+description = "MariaDB server"
+category = "db"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3306]
+message = "MariaDB server"
+source = "svc_text"
+regex = '(?i)mariadb'
+product = "mariadb"
+
+[[sig]]
+id = "mysql-version-bnr"
+aliases = ["mysql-version-bnr"]
+description = "MySQL server"
+category = "db"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3306]
+message = "MySQL server"
+source = "svc_text"
+regex = '(?i)mysql'
+product = "mysql"
+
+[[sig]]
+id = "postgres-banner"
+aliases = ["postgres-banner"]
+description = "PostgreSQL server"
+category = "db"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5432]
+message = "PostgreSQL server"
+source = "svc_text"
+regex = '(?i)postgres'
+product = "postgres"
+
+[[sig]]
+id = "redis-version-bnr"
+aliases = ["redis-version-bnr"]
+description = "Redis version banner"
+category = "db"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6379]
+message = "Redis version banner"
+source = "svc_text"
+regex = '(?i)redis'
+product = "redis"
+

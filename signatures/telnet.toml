@@ -1,0 +1,115 @@
+# signatures/telnet.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "telnet-busybox-banner"
+aliases = ["telnet-busybox-banner"]
+description = "BusyBox Telnet"
+category = "telnet"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [23]
+message = "BusyBox Telnet"
+source = "svc_text"
+regex = '(?i)busybox'
+product = "busybox"
+
+[[sig]]
+id = "telnet-busybox"
+aliases = ["telnet-busybox"]
+description = "BusyBox Telnet (IoT, cleartext)"
+category = "telnet"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [23]
+message = "BusyBox Telnet (IoT, cleartext)"
+source = "svc_text"
+regex = '(?i)busybox'
+product = "busybox"
+
+[[sig]]
+id = "telnet-cisco-banner"
+aliases = ["telnet-cisco-banner"]
+description = "Cisco Telnet"
+category = "telnet"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [23]
+message = "Cisco Telnet"
+source = "svc_text"
+regex = '(?i)cisco'
+product = "cisco"
+
+[[sig]]
+id = "telnet-cisco-detect"
+aliases = ["telnet-cisco-detect"]
+description = "Cisco Telnet (cleartext mgmt)"
+category = "telnet"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [23]
+message = "Cisco Telnet (cleartext mgmt)"
+source = "svc_text"
+regex = '(?i)cisco'
+product = "cisco"
+
+[[sig]]
+id = "telnet-hp-banner"
+aliases = ["telnet-hp-banner"]
+description = "HP device Telnet"
+category = "telnet"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [23]
+message = "HP device Telnet"
+source = "svc_text"
+regex = '(?i)hp'
+product = "hp"
+
+[[sig]]
+id = "telnet-linux-banner"
+aliases = ["telnet-linux-banner"]
+description = "Telnet login prompt"
+category = "telnet"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [23]
+message = "Telnet login prompt"
+source = "svc_text"
+regex = '(?i)login:'
+product = "login:"
+
+[[sig]]
+id = "telnet-linux-login"
+aliases = ["telnet-linux-login"]
+description = "Telnet login prompt (cleartext)"
+category = "telnet"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [23]
+message = "Telnet login prompt (cleartext)"
+source = "svc_text"
+regex = '(?i)login:'
+product = "login:"
+

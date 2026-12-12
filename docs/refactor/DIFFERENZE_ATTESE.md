@@ -202,6 +202,38 @@ controlli `not_baseline` dovranno sopprimere i FP sui server "rispondi-a-tutto"
   script più veloce della baseline 0.4 (quante volte) + nessuno script oltre
   deadline+1s. NEEDS-KALI.
 
+## Fase 2 — 2.2 (convertitore script→firme)
+
+Il convertitore cambia volutamente alcuni comportamenti (tabella sez. 2.2 del
+doc). Per i 173 convertiti:
+
+### D2a — Porta fissa → servizio/contenuto (banner-form)
+- **Prima:** lo script banner filtrava su porta/e fisse (`p.port != N`) poi
+  cercava la parola nel banner/product/version.
+- **Dopo:** la firma banner usa `service = []` (qualsiasi servizio) +
+  `source = "svc_text"` + `regex = (?i)WORD`; le porte vecchie restano come
+  `ports_hint` (solo avviso, non filtro). La firma scatta quindi su QUALSIASI
+  porta il cui `svc_text` contiene la parola — è l'intento "servizio/contenuto,
+  non numero di porta". Può emettere su porte dove lo script vecchio non
+  guardava (raro: il `svc_text` deve davvero contenere la parola, cioè `-sV`
+  ha rilevato quel prodotto lì).
+
+### D2b — Porta fissa → `service=["http"]` (http-form)
+- Gli script http semplici convertiti filtravano su porte web fisse; la firma
+  usa `service=["http"]` + `[sig.match]` (path/status/all_words), quindi scatta
+  su qualsiasi servizio http rilevato (non solo le porte elencate), con
+  `ports_hint` come avviso. Lo schema http/https viene dal servizio (`base_url`,
+  1.2), non dal numero di porta.
+
+### D2c — Messaggi statici; message dinamici persi
+- I messaggi con template (`` `nginx: ${s.trim()}` ``) diventano statici
+  (`@description` o la parte letterale del push). Il contenuto dinamico (la
+  stringa runtime) non è più nel messaggio.
+
+Parità vs script vecchio verificata dalla 2.3 (differenziale). Gli script
+**non convertiti** (434) restano Rhai, invariati. NEEDS-KALI: diff finding
+reali sul lab quando le firme saranno embeddate.
+
 ## Fase 1 — 1.2 (helper nativi + moduli) — ADDITIVO
 
 Nessuna differenza di comportamento sugli script esistenti: 1.2 aggiunge solo

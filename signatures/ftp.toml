@@ -1,0 +1,163 @@
+# signatures/ftp.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "ftp-bftpd-banner"
+aliases = ["ftp-bftpd-banner"]
+description = "bftpd"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "bftpd"
+source = "svc_text"
+regex = '(?i)bftpd'
+product = "bftpd"
+
+[[sig]]
+id = "ftp-filezilla-banner"
+aliases = ["ftp-filezilla-banner"]
+description = "FileZilla FTP server"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "FileZilla FTP server"
+source = "svc_text"
+regex = '(?i)filezilla'
+product = "filezilla"
+
+[[sig]]
+id = "ftp-filezilla"
+aliases = ["ftp-filezilla"]
+description = "FileZilla FTP server"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "FileZilla FTP server"
+source = "svc_text"
+regex = '(?i)filezilla'
+product = "filezilla"
+
+[[sig]]
+id = "ftp-microsoft"
+aliases = ["ftp-microsoft"]
+description = "Microsoft IIS FTP"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "Microsoft IIS FTP"
+source = "svc_text"
+regex = '(?i)microsoft ftp'
+product = "microsoft ftp"
+
+[[sig]]
+id = "ftp-msftpd-banner"
+aliases = ["ftp-msftpd-banner"]
+description = "Microsoft FTP service"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "Microsoft FTP service"
+source = "svc_text"
+regex = '(?i)microsoft ftp'
+product = "microsoft ftp"
+
+[[sig]]
+id = "ftp-proftpd-detect"
+aliases = ["ftp-proftpd-detect"]
+description = "ProFTPD server"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "ProFTPD server"
+source = "svc_text"
+regex = '(?i)proftpd'
+product = "proftpd"
+
+[[sig]]
+id = "ftp-pureftpd-detect"
+aliases = ["ftp-pureftpd-detect"]
+description = "Pure-FTPd server"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "Pure-FTPd server"
+source = "svc_text"
+regex = '(?i)pure\-ftpd'
+product = "pure-ftpd"
+
+[[sig]]
+id = "ftp-pyftpdlib-banner"
+aliases = ["ftp-pyftpdlib-banner"]
+description = "pyftpdlib"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "pyftpdlib"
+source = "svc_text"
+regex = '(?i)pyftpdlib'
+product = "pyftpdlib"
+
+[[sig]]
+id = "ftp-servu-banner"
+aliases = ["ftp-servu-banner"]
+description = "Serv-U FTP"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "Serv-U FTP"
+source = "svc_text"
+regex = '(?i)serv\-u'
+product = "serv-u"
+
+[[sig]]
+id = "ftp-vsftpd-detect"
+aliases = ["ftp-vsftpd-detect"]
+description = "vsftpd FTP server"
+category = "ftp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [21]
+message = "vsftpd FTP server"
+source = "svc_text"
+regex = '(?i)vsftpd'
+product = "vsftpd"
+

@@ -38,9 +38,19 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("sig-migrate") => {
+            let check = args.iter().any(|a| a == "--check");
+            match run_sig_migrate(check) {
+                Ok(code) => code,
+                Err(e) => {
+                    eprintln!("xtask sig-migrate: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         other => {
             eprintln!(
-                "usage: cargo xtask script-audit [--check]\n  (unknown command: {})",
+                "usage: cargo xtask [script-audit|sig-migrate] [--check]\n  (unknown command: {})",
                 other.unwrap_or("<none>")
             );
             ExitCode::FAILURE
@@ -678,4 +688,332 @@ fn near_miss_reason(s: &Script, re: &Res) -> &'static str {
     } else {
         "combinazione di primitive atipica"
     }
+}
+
+// --------------------------------------------------------------------------
+// 2.2 — sig-migrate: convert the rigid `.rhai` skeletons to TOML signatures.
+// Conservative: only the two highest-fidelity patterns are converted; anything
+// that deviates is skipped with a reason. The 2.3 differential validates the
+// output; nothing is deleted (2.4 needs explicit confirmation).
+// --------------------------------------------------------------------------
+
+/// Extraction regexes, built once.
+struct MigRes {
+    port_ne: Regex,
+    s_contains: Regex,
+    http_get_call: Regex,
+    get_path: Regex,
+    status_eq: Regex,
+    body_word: Regex,
+    push_msg: Regex,
+}
+impl MigRes {
+    fn new() -> Self {
+        MigRes {
+            port_ne: Regex::new(r"p\.port\s*!=\s*(\d+)").unwrap(),
+            s_contains: Regex::new(r#"s\.contains\(\s*"([^"]+)"\s*\)"#).unwrap(),
+            http_get_call: Regex::new(r"\bhttp_get\s*\(").unwrap(),
+            get_path: Regex::new(r#"http_get\(\s*`https?://\$\{host\.ip\}:\$\{p\.port\}(/[^`]*)`"#).unwrap(),
+            status_eq: Regex::new(r"status\s*==\s*(\d+)").unwrap(),
+            body_word: Regex::new(r#"(?:index_of|contains)\(\s*"([^"]+)"\s*\)"#).unwrap(),
+            push_msg: Regex::new(r#"message:\s*"([^"]*)""#).unwrap(),
+        }
+    }
+}
+
+struct SigDraft {
+    id: String,
+    category: String,
+    severity: String,
+    kind: String,
+    description: String,
+    references: Vec<String>,
+    service: Vec<String>,
+    ports_hint: Vec<u32>,
+    source: Option<String>,
+    regex: Option<String>,
+    product: Option<String>,
+    http_path: Option<String>,
+    http_status: Vec<u16>,
+    http_words: Vec<String>,
+    message: Option<String>,
+}
+
+fn tstr(s: &str) -> String {
+    let mut o = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+fn tlit(s: &str) -> String {
+    if !s.contains('\'') && !s.contains('\n') {
+        format!("'{s}'")
+    } else {
+        tstr(s)
+    }
+}
+
+impl SigDraft {
+    fn to_toml(&self) -> String {
+        let mut t = String::from("[[sig]]\n");
+        t.push_str(&format!("id = {}\n", tstr(&self.id)));
+        t.push_str(&format!("aliases = [{}]\n", tstr(&self.id)));
+        if !self.description.is_empty() {
+            t.push_str(&format!("description = {}\n", tstr(&self.description)));
+        }
+        t.push_str(&format!("category = {}\n", tstr(&self.category)));
+        t.push_str(&format!("kind = {}\n", tstr(&self.kind)));
+        t.push_str(&format!("severity = {}\n", tstr(&self.severity)));
+        t.push_str("confidence = \"firm\"\n");
+        t.push_str("safety = \"safe\"\n");
+        let svcs: Vec<String> = self.service.iter().map(|s| tstr(s)).collect();
+        t.push_str(&format!("service = [{}]\n", svcs.join(", ")));
+        if !self.ports_hint.is_empty() {
+            let ps: Vec<String> = self.ports_hint.iter().map(|p| p.to_string()).collect();
+            t.push_str(&format!("ports_hint = [{}]\n", ps.join(", ")));
+        }
+        if !self.references.is_empty() {
+            let rs: Vec<String> = self.references.iter().map(|r| tstr(r)).collect();
+            t.push_str(&format!("references = [{}]\n", rs.join(", ")));
+        }
+        if let Some(m) = &self.message {
+            t.push_str(&format!("message = {}\n", tstr(m)));
+        }
+        if let Some(src) = &self.source {
+            t.push_str(&format!("source = {}\n", tstr(src)));
+            if let Some(rx) = &self.regex {
+                t.push_str(&format!("regex = {}\n", tlit(rx)));
+            }
+            if let Some(pr) = &self.product {
+                t.push_str(&format!("product = {}\n", tstr(pr)));
+            }
+        } else {
+            t.push_str("[sig.match]\n");
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(p) = &self.http_path {
+                parts.push(format!("path = {}", tstr(p)));
+            }
+            if !self.http_status.is_empty() {
+                let ss: Vec<String> = self.http_status.iter().map(|x| x.to_string()).collect();
+                parts.push(format!("status = [{}]", ss.join(", ")));
+            }
+            if !self.http_words.is_empty() {
+                let ws: Vec<String> = self.http_words.iter().map(|w| tstr(w)).collect();
+                parts.push(format!("all_words = [{}]", ws.join(", ")));
+            }
+            t.push_str(&format!("all = [{{ {} }}]\n", parts.join(", ")));
+        }
+        t.push('\n');
+        t
+    }
+}
+
+fn meta_get(s: &Script, k: &str) -> String {
+    s.meta.get(k).cloned().unwrap_or_default()
+}
+fn meta_id(s: &Script) -> String {
+    let n = meta_get(s, "name");
+    if n.is_empty() {
+        s.file.trim_end_matches(".rhai").to_string()
+    } else {
+        n
+    }
+}
+fn meta_refs(s: &Script) -> Vec<String> {
+    let r = meta_get(s, "references");
+    r.split([',', ' ']).map(|x| x.trim()).filter(|x| !x.is_empty()).map(String::from).collect()
+}
+fn extract_ports(code: &str, mig: &MigRes) -> Vec<u32> {
+    let mut v: Vec<u32> = mig.port_ne.captures_iter(code).filter_map(|c| c.get(1).and_then(|m| m.as_str().parse().ok())).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// D-banner: the `let s=""; s += svc.banner.to_lower()…; if s.contains("W")` form.
+fn try_d_banner(s: &Script, mig: &MigRes) -> Result<SigDraft, String> {
+    let c = &s.code;
+    if !c.contains("let svc = p.service") || !c.contains("svc.banner") {
+        return Err("service-reasoner: non è il pattern svc_text banner".into());
+    }
+    let words: Vec<String> = mig.s_contains.captures_iter(c).filter_map(|m| m.get(1).map(|x| x.as_str().to_string())).collect();
+    if words.len() != 1 {
+        return Err(format!("service-reasoner: {} `s.contains` (serve esattamente 1)", words.len()));
+    }
+    if c.matches("findings.push").count() != 1 {
+        return Err("service-reasoner: push multipli/zero".into());
+    }
+    let word = words.into_iter().next().unwrap();
+    let desc = meta_get(s, "description");
+    Ok(SigDraft {
+        id: meta_id(s),
+        category: {
+            let cat = meta_get(s, "category");
+            if cat.is_empty() { "misc".into() } else { cat }
+        },
+        severity: {
+            let sev = meta_get(s, "severity");
+            if sev.is_empty() { "info".into() } else { sev }
+        },
+        kind: "banner".into(),
+        description: desc.clone(),
+        references: meta_refs(s),
+        service: vec![],
+        ports_hint: extract_ports(c, mig),
+        source: Some("svc_text".into()),
+        regex: Some(format!("(?i){}", regex::escape(&word))),
+        product: Some(word.clone()),
+        http_path: None,
+        http_status: Vec::new(),
+        http_words: Vec::new(),
+        message: Some(if desc.is_empty() { word } else { desc }),
+    })
+}
+
+/// Simple-A: a single `http_get(\`…${host.ip}:${p.port}/path\`)` + a status
+/// and/or body-word check + one push.
+fn try_a_http(s: &Script, mig: &MigRes) -> Result<SigDraft, String> {
+    let c = &s.code;
+    if mig.http_get_call.find_iter(c).count() != 1 || c.contains("http_post(") {
+        return Err("http-probe: non un singolo http_get (complesso)".into());
+    }
+    if c.matches("findings.push").count() != 1 {
+        return Err("http-probe: push multipli/zero".into());
+    }
+    let path = mig
+        .get_path
+        .captures(c)
+        .and_then(|m| m.get(1))
+        .map(|x| x.as_str().to_string())
+        .ok_or("http-probe: URL non `${host.ip}:${p.port}/path`")?;
+    let mut status: Vec<u16> =
+        mig.status_eq.captures_iter(c).filter_map(|m| m.get(1).and_then(|x| x.as_str().parse::<u16>().ok())).filter(|&n| n != 0).collect();
+    status.sort_unstable();
+    status.dedup();
+    let words: Vec<String> = mig.body_word.captures_iter(c).filter_map(|m| m.get(1).map(|x| x.as_str().to_lowercase())).collect();
+    if status.is_empty() && words.is_empty() {
+        return Err("http-probe: nessun check status/body estraibile".into());
+    }
+    let desc = meta_get(s, "description");
+    let message = mig.push_msg.captures(c).and_then(|m| m.get(1)).map(|x| x.as_str().to_string()).unwrap_or_else(|| desc.clone());
+    Ok(SigDraft {
+        id: meta_id(s),
+        category: {
+            let cat = meta_get(s, "category");
+            if cat.is_empty() { "misc".into() } else { cat }
+        },
+        severity: {
+            let sev = meta_get(s, "severity");
+            if sev.is_empty() { "info".into() } else { sev }
+        },
+        kind: "detect".into(),
+        description: desc,
+        references: meta_refs(s),
+        service: vec!["http".into()],
+        ports_hint: extract_ports(c, mig),
+        source: None,
+        regex: None,
+        product: None,
+        http_path: Some(path),
+        http_status: status,
+        http_words: words,
+        message: Some(message),
+    })
+}
+
+fn run_sig_migrate(check: bool) -> Result<ExitCode, String> {
+    let root = repo_root();
+    let scripts_dir = root.join("scripts");
+    let sig_dir = root.join("signatures");
+    let re = Res::new();
+    let mig = MigRes::new();
+
+    let mut paths: Vec<PathBuf> = fs::read_dir(&scripts_dir)
+        .map_err(|e| format!("read {}: {e}", scripts_dir.display()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("rhai"))
+        .collect();
+    paths.sort();
+
+    let mut by_cat: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut converted: Vec<(String, String)> = Vec::new();
+    let mut skipped: Vec<(String, String)> = Vec::new();
+
+    for p in &paths {
+        let s = parse_script(p);
+        let schema = classify(&s, &re);
+        let r = match schema {
+            "service-reasoner" => try_d_banner(&s, &mig),
+            "http-probe" => try_a_http(&s, &mig),
+            other => Err(format!("schema {other}: fuori scope 2.2 (resta Rhai)")),
+        };
+        match r {
+            Ok(draft) => {
+                // syntactic sanity: the block must parse as TOML.
+                let block = draft.to_toml();
+                if let Err(e) = block.parse::<toml::Value>() {
+                    skipped.push((s.file.clone(), format!("TOML generato non valido: {e}")));
+                    continue;
+                }
+                converted.push((draft.id.clone(), draft.category.clone()));
+                by_cat.entry(draft.category.clone()).or_default().push(block);
+            }
+            Err(reason) => skipped.push((s.file.clone(), reason)),
+        }
+    }
+
+    if !check {
+        fs::create_dir_all(&sig_dir).map_err(|e| format!("mkdir signatures: {e}"))?;
+        for (cat, blocks) in &by_cat {
+            let mut body = format!(
+                "# signatures/{cat}.toml — generato da `cargo xtask sig-migrate`\n\
+                 # NON modificare a mano: rigenerato dal convertitore (Fase 2.2).\n\n"
+            );
+            body.push_str(&blocks.join(""));
+            let f = sig_dir.join(format!("{cat}.toml"));
+            fs::write(&f, body).map_err(|e| format!("write {}: {e}", f.display()))?;
+        }
+        write_migration_md(&root, &converted, &skipped)?;
+    }
+
+    println!("sig-migrate: {} convertiti, {} saltati, {} categorie", converted.len(), skipped.len(), by_cat.len());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn write_migration_md(root: &Path, converted: &[(String, String)], skipped: &[(String, String)]) -> Result<(), String> {
+    let mut md = String::from("# Migrazione script → firme (Fase 2.2)\n\nGenerato da `cargo xtask sig-migrate`.\n\n");
+    md.push_str(&format!("## Convertiti ({})\n\n", converted.len()));
+    let mut by_cat: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (id, cat) in converted {
+        by_cat.entry(cat.clone()).or_default().push(id.clone());
+    }
+    for (cat, ids) in &by_cat {
+        md.push_str(&format!("- **{cat}** ({}): {}\n", ids.len(), ids.join(", ")));
+    }
+    md.push_str(&format!("\n## Saltati ({}) — restano Rhai\n\n", skipped.len()));
+    let mut reasons: BTreeMap<String, u32> = BTreeMap::new();
+    for (_f, r) in skipped {
+        *reasons.entry(r.clone()).or_default() += 1;
+    }
+    md.push_str("Per motivo:\n\n");
+    for (r, n) in &reasons {
+        md.push_str(&format!("- {n}× {r}\n"));
+    }
+    md.push_str("\nDettaglio file:\n\n");
+    for (f, r) in skipped {
+        md.push_str(&format!("- `{f}` — {r}\n"));
+    }
+    let f = root.join("docs/refactor/migrazione.md");
+    fs::write(&f, md).map_err(|e| format!("write {}: {e}", f.display()))?;
+    Ok(())
 }

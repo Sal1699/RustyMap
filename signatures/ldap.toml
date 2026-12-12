@@ -1,0 +1,35 @@
+# signatures/ldap.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "ldap-ad-banner"
+aliases = ["ldap-ad-banner"]
+description = "Active Directory LDAP"
+category = "ldap"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [389]
+message = "Active Directory LDAP"
+source = "svc_text"
+regex = '(?i)active directory'
+product = "active directory"
+
+[[sig]]
+id = "ldap-openldap-banner"
+aliases = ["ldap-openldap-banner"]
+description = "OpenLDAP"
+category = "ldap"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [389]
+message = "OpenLDAP"
+source = "svc_text"
+regex = '(?i)openldap'
+product = "openldap"
+

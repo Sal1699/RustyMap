@@ -1,0 +1,51 @@
+# signatures/mail.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "imap-courier"
+aliases = ["imap-courier"]
+description = "Courier IMAP"
+category = "mail"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [143]
+message = "Courier IMAP"
+source = "svc_text"
+regex = '(?i)courier'
+product = "courier"
+
+[[sig]]
+id = "imap-dovecot"
+aliases = ["imap-dovecot"]
+description = "Dovecot IMAP"
+category = "mail"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [143]
+message = "Dovecot IMAP"
+source = "svc_text"
+regex = '(?i)dovecot'
+product = "dovecot"
+
+[[sig]]
+id = "pop3-dovecot"
+aliases = ["pop3-dovecot"]
+description = "Dovecot POP3"
+category = "mail"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [110]
+message = "Dovecot POP3"
+source = "svc_text"
+regex = '(?i)dovecot'
+product = "dovecot"
+

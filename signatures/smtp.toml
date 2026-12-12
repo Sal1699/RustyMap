@@ -1,0 +1,195 @@
+# signatures/smtp.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "smtp-exchange-banner"
+aliases = ["smtp-exchange-banner"]
+description = "Microsoft Exchange SMTP"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Microsoft Exchange SMTP"
+source = "svc_text"
+regex = '(?i)microsoft esmtp'
+product = "microsoft esmtp"
+
+[[sig]]
+id = "smtp-exchange-bnr"
+aliases = ["smtp-exchange-bnr"]
+description = "Microsoft Exchange SMTP"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Microsoft Exchange SMTP"
+source = "svc_text"
+regex = '(?i)microsoft esmtp'
+product = "microsoft esmtp"
+
+[[sig]]
+id = "smtp-exim-banner"
+aliases = ["smtp-exim-banner"]
+description = "Exim SMTP"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Exim SMTP"
+source = "svc_text"
+regex = '(?i)exim'
+product = "exim"
+
+[[sig]]
+id = "smtp-exim-detect"
+aliases = ["smtp-exim-detect"]
+description = "Exim MTA"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Exim MTA"
+source = "svc_text"
+regex = '(?i)exim'
+product = "exim"
+
+[[sig]]
+id = "smtp-haraka-banner"
+aliases = ["smtp-haraka-banner"]
+description = "Haraka SMTP"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Haraka SMTP"
+source = "svc_text"
+regex = '(?i)haraka'
+product = "haraka"
+
+[[sig]]
+id = "smtp-open-helo"
+aliases = ["smtp-open-helo"]
+description = "SMTP service responding"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "SMTP service responding"
+source = "svc_text"
+regex = '(?i)esmtp'
+product = "esmtp"
+
+[[sig]]
+id = "smtp-opensmtpd-banner"
+aliases = ["smtp-opensmtpd-banner"]
+description = "OpenSMTPD"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "OpenSMTPD"
+source = "svc_text"
+regex = '(?i)opensmtpd'
+product = "opensmtpd"
+
+[[sig]]
+id = "smtp-postfix-banner"
+aliases = ["smtp-postfix-banner"]
+description = "Postfix SMTP"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Postfix SMTP"
+source = "svc_text"
+regex = '(?i)postfix'
+product = "postfix"
+
+[[sig]]
+id = "smtp-postfix"
+aliases = ["smtp-postfix"]
+description = "Postfix MTA"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Postfix MTA"
+source = "svc_text"
+regex = '(?i)postfix'
+product = "postfix"
+
+[[sig]]
+id = "smtp-sendmail-banner"
+aliases = ["smtp-sendmail-banner"]
+description = "Sendmail"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Sendmail"
+source = "svc_text"
+regex = '(?i)sendmail'
+product = "sendmail"
+
+[[sig]]
+id = "smtp-sendmail"
+aliases = ["smtp-sendmail"]
+description = "Sendmail MTA"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25]
+message = "Sendmail MTA"
+source = "svc_text"
+regex = '(?i)sendmail'
+product = "sendmail"
+
+[[sig]]
+id = "smtp-submission-postfix"
+aliases = ["smtp-submission-postfix"]
+description = "Postfix submission"
+category = "smtp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [587]
+message = "Postfix submission"
+source = "svc_text"
+regex = '(?i)postfix'
+product = "postfix"
+

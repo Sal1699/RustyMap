@@ -1,0 +1,51 @@
+# signatures/iot.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "coap-banner-info"
+aliases = ["coap-banner-info"]
+description = "CoAP service"
+category = "iot"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5683]
+message = "CoAP service"
+source = "svc_text"
+regex = '(?i)coap'
+product = "coap"
+
+[[sig]]
+id = "mqtt-mosquitto-banner"
+aliases = ["mqtt-mosquitto-banner"]
+description = "Eclipse Mosquitto MQTT"
+category = "iot"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [1883]
+message = "Eclipse Mosquitto MQTT"
+source = "svc_text"
+regex = '(?i)mosquitto'
+product = "mosquitto"
+
+[[sig]]
+id = "mqtt-mosquitto"
+aliases = ["mqtt-mosquitto"]
+description = "Eclipse Mosquitto MQTT broker"
+category = "iot"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [1883]
+message = "Eclipse Mosquitto MQTT broker"
+source = "svc_text"
+regex = '(?i)mosquitto'
+product = "mosquitto"
+

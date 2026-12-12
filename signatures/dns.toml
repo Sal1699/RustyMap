@@ -1,0 +1,99 @@
+# signatures/dns.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "dns-bind-banner"
+aliases = ["dns-bind-banner"]
+description = "ISC BIND"
+category = "dns"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [53]
+message = "ISC BIND"
+source = "svc_text"
+regex = '(?i)bind'
+product = "bind"
+
+[[sig]]
+id = "dns-coredns-banner"
+aliases = ["dns-coredns-banner"]
+description = "CoreDNS"
+category = "dns"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [53]
+message = "CoreDNS"
+source = "svc_text"
+regex = '(?i)coredns'
+product = "coredns"
+
+[[sig]]
+id = "dns-knot-banner"
+aliases = ["dns-knot-banner"]
+description = "Knot DNS"
+category = "dns"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [53]
+message = "Knot DNS"
+source = "svc_text"
+regex = '(?i)knot'
+product = "knot"
+
+[[sig]]
+id = "dns-nsd-banner"
+aliases = ["dns-nsd-banner"]
+description = "NSD"
+category = "dns"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [53]
+message = "NSD"
+source = "svc_text"
+regex = '(?i)nsd'
+product = "nsd"
+
+[[sig]]
+id = "dns-powerdns-banner"
+aliases = ["dns-powerdns-banner"]
+description = "PowerDNS"
+category = "dns"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [53]
+message = "PowerDNS"
+source = "svc_text"
+regex = '(?i)powerdns'
+product = "powerdns"
+
+[[sig]]
+id = "dns-unbound-banner"
+aliases = ["dns-unbound-banner"]
+description = "Unbound"
+category = "dns"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [53]
+message = "Unbound"
+source = "svc_text"
+regex = '(?i)unbound'
+product = "unbound"
+

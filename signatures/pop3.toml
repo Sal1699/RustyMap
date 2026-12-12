@@ -1,0 +1,51 @@
+# signatures/pop3.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "pop3-courier-banner"
+aliases = ["pop3-courier-banner"]
+description = "Courier POP3"
+category = "pop3"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [110]
+message = "Courier POP3"
+source = "svc_text"
+regex = '(?i)courier'
+product = "courier"
+
+[[sig]]
+id = "pop3-dovecot-banner"
+aliases = ["pop3-dovecot-banner"]
+description = "Dovecot POP3"
+category = "pop3"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [110]
+message = "Dovecot POP3"
+source = "svc_text"
+regex = '(?i)dovecot'
+product = "dovecot"
+
+[[sig]]
+id = "pop3-qpopper-banner"
+aliases = ["pop3-qpopper-banner"]
+description = "Qpopper POP3"
+category = "pop3"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [110]
+message = "Qpopper POP3"
+source = "svc_text"
+regex = '(?i)qpopper'
+product = "qpopper"
+

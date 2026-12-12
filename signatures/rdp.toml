@@ -1,0 +1,19 @@
+# signatures/rdp.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "rdp-banner-detect"
+aliases = ["rdp-banner-detect"]
+description = "RDP service"
+category = "rdp"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3389]
+message = "RDP service"
+source = "svc_text"
+regex = '(?i)rdp'
+product = "rdp"
+

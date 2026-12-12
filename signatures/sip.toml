@@ -1,0 +1,51 @@
+# signatures/sip.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "sip-asterisk-banner"
+aliases = ["sip-asterisk-banner"]
+description = "Asterisk SIP"
+category = "sip"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5060]
+message = "Asterisk SIP"
+source = "svc_text"
+regex = '(?i)asterisk'
+product = "asterisk"
+
+[[sig]]
+id = "sip-freeswitch-banner"
+aliases = ["sip-freeswitch-banner"]
+description = "FreeSWITCH SIP"
+category = "sip"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5060]
+message = "FreeSWITCH SIP"
+source = "svc_text"
+regex = '(?i)freeswitch'
+product = "freeswitch"
+
+[[sig]]
+id = "sip-kamailio-banner"
+aliases = ["sip-kamailio-banner"]
+description = "Kamailio SIP"
+category = "sip"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5060]
+message = "Kamailio SIP"
+source = "svc_text"
+regex = '(?i)kamailio'
+product = "kamailio"
+

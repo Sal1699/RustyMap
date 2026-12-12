@@ -1,0 +1,19 @@
+# signatures/vnc.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "vnc-version-bnr"
+aliases = ["vnc-version-bnr"]
+description = "VNC (RFB) server"
+category = "vnc"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5900]
+message = "VNC (RFB) server"
+source = "svc_text"
+regex = '(?i)rfb'
+product = "rfb"
+

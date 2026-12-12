@@ -1,0 +1,242 @@
+# signatures/http.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "grafana-3000-exposed"
+aliases = ["grafana-3000-exposed"]
+description = "Grafana"
+category = "http"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3000]
+message = "Grafana"
+source = "svc_text"
+regex = '(?i)grafana'
+product = "grafana"
+
+[[sig]]
+id = "http-apache-banner"
+aliases = ["http-apache-banner"]
+description = "Apache httpd"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [80, 443, 8000, 8080, 8443, 8888]
+message = "Apache httpd"
+source = "svc_text"
+regex = '(?i)apache'
+product = "apache"
+
+[[sig]]
+id = "http-caddy-banner"
+aliases = ["http-caddy-banner"]
+description = "Caddy"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [80, 443, 8000, 8080, 8443, 8888]
+message = "Caddy"
+source = "svc_text"
+regex = '(?i)caddy'
+product = "caddy"
+
+[[sig]]
+id = "http-gunicorn-banner"
+aliases = ["http-gunicorn-banner"]
+description = "Gunicorn"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8000]
+message = "Gunicorn"
+source = "svc_text"
+regex = '(?i)gunicorn'
+product = "gunicorn"
+
+[[sig]]
+id = "http-iis-banner"
+aliases = ["http-iis-banner"]
+description = "Microsoft IIS"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [80, 443, 8000, 8080, 8443, 8888]
+message = "Microsoft IIS"
+source = "svc_text"
+regex = '(?i)microsoft\-iis'
+product = "microsoft-iis"
+
+[[sig]]
+id = "http-jetty-banner"
+aliases = ["http-jetty-banner"]
+description = "Eclipse Jetty"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8080]
+message = "Eclipse Jetty"
+source = "svc_text"
+regex = '(?i)jetty'
+product = "jetty"
+
+[[sig]]
+id = "http-kestrel-banner"
+aliases = ["http-kestrel-banner"]
+description = "ASP.NET Kestrel"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5000]
+message = "ASP.NET Kestrel"
+source = "svc_text"
+regex = '(?i)kestrel'
+product = "kestrel"
+
+[[sig]]
+id = "http-lighttpd-banner"
+aliases = ["http-lighttpd-banner"]
+description = "lighttpd"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [80, 443, 8000, 8080, 8443, 8888]
+message = "lighttpd"
+source = "svc_text"
+regex = '(?i)lighttpd'
+product = "lighttpd"
+
+[[sig]]
+id = "http-nginx-banner"
+aliases = ["http-nginx-banner"]
+description = "nginx"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [80, 443, 8000, 8080, 8443, 8888]
+message = "nginx"
+source = "svc_text"
+regex = '(?i)nginx'
+product = "nginx"
+
+[[sig]]
+id = "http-openresty-banner"
+aliases = ["http-openresty-banner"]
+description = "OpenResty"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [80, 443, 8000, 8080, 8443, 8888]
+message = "OpenResty"
+source = "svc_text"
+regex = '(?i)openresty'
+product = "openresty"
+
+[[sig]]
+id = "http-tomcat-banner"
+aliases = ["http-tomcat-banner"]
+description = "Apache Tomcat"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8080]
+message = "Apache Tomcat"
+source = "svc_text"
+regex = '(?i)tomcat'
+product = "tomcat"
+
+[[sig]]
+id = "http-uvicorn-banner"
+aliases = ["http-uvicorn-banner"]
+description = "Uvicorn"
+category = "http"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8000]
+message = "Uvicorn"
+source = "svc_text"
+regex = '(?i)uvicorn'
+product = "uvicorn"
+
+[[sig]]
+id = "http-vite-dev"
+aliases = ["http-vite-dev"]
+description = "Detect a Vite dev server exposed to the network"
+category = "http"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [80, 3000, 5173]
+message = "Vite dev server exposed — HMR/source is reachable; never run dev servers on public interfaces"
+[sig.match]
+all = [{ path = "/@vite/client", all_words = ["createhotcontext", "vite"] }]
+
+[[sig]]
+id = "http-werkzeug-banner"
+aliases = ["http-werkzeug-banner"]
+description = "Werkzeug (Flask dev)"
+category = "http"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5000]
+message = "Werkzeug (Flask dev)"
+source = "svc_text"
+regex = '(?i)werkzeug'
+product = "werkzeug"
+
+[[sig]]
+id = "kibana-5601-exposed"
+aliases = ["kibana-5601-exposed"]
+description = "Kibana"
+category = "http"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5601]
+message = "Kibana"
+source = "svc_text"
+regex = '(?i)kibana'
+product = "kibana"
+

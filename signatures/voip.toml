@@ -1,0 +1,35 @@
+# signatures/voip.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "sip-asterisk"
+aliases = ["sip-asterisk"]
+description = "Asterisk SIP/PBX"
+category = "voip"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5060]
+message = "Asterisk SIP/PBX"
+source = "svc_text"
+regex = '(?i)asterisk'
+product = "asterisk"
+
+[[sig]]
+id = "sip-freeswitch"
+aliases = ["sip-freeswitch"]
+description = "FreeSWITCH SIP/PBX"
+category = "voip"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5060]
+message = "FreeSWITCH SIP/PBX"
+source = "svc_text"
+regex = '(?i)freeswitch'
+product = "freeswitch"
+

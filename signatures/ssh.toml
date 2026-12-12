@@ -1,0 +1,211 @@
+# signatures/ssh.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "ssh-bitvise-banner"
+aliases = ["ssh-bitvise-banner"]
+description = "Bitvise SSH server"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "Bitvise SSH server"
+source = "svc_text"
+regex = '(?i)bitvise'
+product = "bitvise"
+
+[[sig]]
+id = "ssh-cisco-banner"
+aliases = ["ssh-cisco-banner"]
+description = "Cisco SSH"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "Cisco SSH"
+source = "svc_text"
+regex = '(?i)cisco'
+product = "cisco"
+
+[[sig]]
+id = "ssh-cisco-detect"
+aliases = ["ssh-cisco-detect"]
+description = "Cisco SSH device"
+category = "ssh"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "Cisco SSH device"
+source = "svc_text"
+regex = '(?i)cisco'
+product = "cisco"
+
+[[sig]]
+id = "ssh-dropbear-detect"
+aliases = ["ssh-dropbear-detect"]
+description = "Dropbear SSH (embedded/IoT)"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "Dropbear SSH (embedded/IoT)"
+source = "svc_text"
+regex = '(?i)dropbear'
+product = "dropbear"
+
+[[sig]]
+id = "ssh-gitlab-shell-banner"
+aliases = ["ssh-gitlab-shell-banner"]
+description = "GitLab SSH"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "GitLab SSH"
+source = "svc_text"
+regex = '(?i)gitlab'
+product = "gitlab"
+
+[[sig]]
+id = "ssh-huawei-detect"
+aliases = ["ssh-huawei-detect"]
+description = "Huawei SSH device"
+category = "ssh"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "Huawei SSH device"
+source = "svc_text"
+regex = '(?i)huawei'
+product = "huawei"
+
+[[sig]]
+id = "ssh-libssh-banner"
+aliases = ["ssh-libssh-banner"]
+description = "libssh server"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "libssh server"
+source = "svc_text"
+regex = '(?i)libssh'
+product = "libssh"
+
+[[sig]]
+id = "ssh-libssh"
+aliases = ["ssh-libssh"]
+description = "libssh server (check CVE-2018-10933)"
+category = "ssh"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "libssh server (check CVE-2018-10933)"
+source = "svc_text"
+regex = '(?i)libssh'
+product = "libssh"
+
+[[sig]]
+id = "ssh-mikrotik-banner"
+aliases = ["ssh-mikrotik-banner"]
+description = "MikroTik RouterOS SSH"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "MikroTik RouterOS SSH"
+source = "svc_text"
+regex = '(?i)rosssh'
+product = "rosssh"
+
+[[sig]]
+id = "ssh-mikrotik-detect"
+aliases = ["ssh-mikrotik-detect"]
+description = "MikroTik RouterOS SSH"
+category = "ssh"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "MikroTik RouterOS SSH"
+source = "svc_text"
+regex = '(?i)rosssh'
+product = "rosssh"
+
+[[sig]]
+id = "ssh-paramiko-banner"
+aliases = ["ssh-paramiko-banner"]
+description = "Paramiko (Python SSH)"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "Paramiko (Python SSH)"
+source = "svc_text"
+regex = '(?i)paramiko'
+product = "paramiko"
+
+[[sig]]
+id = "ssh-paramiko"
+aliases = ["ssh-paramiko"]
+description = "Paramiko (Python SSH) endpoint"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "Paramiko (Python SSH) endpoint"
+source = "svc_text"
+regex = '(?i)paramiko'
+product = "paramiko"
+
+[[sig]]
+id = "ssh-tectia-banner"
+aliases = ["ssh-tectia-banner"]
+description = "SSH Tectia server"
+category = "ssh"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [22]
+message = "SSH Tectia server"
+source = "svc_text"
+regex = '(?i)tectia'
+product = "tectia"
+

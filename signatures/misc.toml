@@ -1,0 +1,579 @@
+# signatures/misc.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "amqp-activemq-banner"
+aliases = ["amqp-activemq-banner"]
+description = "ActiveMQ"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5672]
+message = "ActiveMQ"
+source = "svc_text"
+regex = '(?i)activemq'
+product = "activemq"
+
+[[sig]]
+id = "amqp-rabbitmq-banner"
+aliases = ["amqp-rabbitmq-banner"]
+description = "RabbitMQ AMQP"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5672]
+message = "RabbitMQ AMQP"
+source = "svc_text"
+regex = '(?i)rabbitmq'
+product = "rabbitmq"
+
+[[sig]]
+id = "amqp-rabbitmq"
+aliases = ["amqp-rabbitmq"]
+description = "RabbitMQ AMQP broker"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5672]
+message = "RabbitMQ AMQP broker"
+source = "svc_text"
+regex = '(?i)rabbit'
+product = "rabbit"
+
+[[sig]]
+id = "docker-registry-banner"
+aliases = ["docker-registry-banner"]
+description = "Docker registry"
+category = "misc"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5000]
+message = "Docker registry"
+source = "svc_text"
+regex = '(?i)docker'
+product = "docker"
+
+[[sig]]
+id = "finger-exposed"
+aliases = ["finger-exposed"]
+description = "Finger service (user enumeration)"
+category = "misc"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [79]
+message = "Finger service (user enumeration)"
+source = "svc_text"
+regex = '(?i)finger'
+product = "finger"
+
+[[sig]]
+id = "git-daemon-banner"
+aliases = ["git-daemon-banner"]
+description = "Git daemon"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9418]
+message = "Git daemon"
+source = "svc_text"
+regex = '(?i)git'
+product = "git"
+
+[[sig]]
+id = "ipp-printer-banner"
+aliases = ["ipp-printer-banner"]
+description = "CUPS/IPP printer"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [631]
+message = "CUPS/IPP printer"
+source = "svc_text"
+regex = '(?i)cups'
+product = "cups"
+
+[[sig]]
+id = "irc-ircd-banner"
+aliases = ["irc-ircd-banner"]
+description = "IRC daemon"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6667]
+message = "IRC daemon"
+source = "svc_text"
+regex = '(?i)ircd'
+product = "ircd"
+
+[[sig]]
+id = "irc-ngircd"
+aliases = ["irc-ngircd"]
+description = "ngIRCd IRC server"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6667]
+message = "ngIRCd IRC server"
+source = "svc_text"
+regex = '(?i)ngircd'
+product = "ngircd"
+
+[[sig]]
+id = "irc-unrealircd-banner"
+aliases = ["irc-unrealircd-banner"]
+description = "UnrealIRCd"
+category = "misc"
+kind = "banner"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6667]
+message = "UnrealIRCd"
+source = "svc_text"
+regex = '(?i)unrealircd'
+product = "unrealircd"
+
+[[sig]]
+id = "irc-unrealircd"
+aliases = ["irc-unrealircd"]
+description = "UnrealIRCd (check backdoor CVE-2010-2075)"
+category = "misc"
+kind = "banner"
+severity = "low"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6667]
+message = "UnrealIRCd (check backdoor CVE-2010-2075)"
+source = "svc_text"
+regex = '(?i)unreal'
+product = "unreal"
+
+[[sig]]
+id = "kafka-banner-info"
+aliases = ["kafka-banner-info"]
+description = "Apache Kafka"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9092]
+message = "Apache Kafka"
+source = "svc_text"
+regex = '(?i)kafka'
+product = "kafka"
+
+[[sig]]
+id = "minecraft-banner-info"
+aliases = ["minecraft-banner-info"]
+description = "Minecraft server"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [25565]
+message = "Minecraft server"
+source = "svc_text"
+regex = '(?i)minecraft'
+product = "minecraft"
+
+[[sig]]
+id = "mumble-banner-info"
+aliases = ["mumble-banner-info"]
+description = "Mumble server"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [64738]
+message = "Mumble server"
+source = "svc_text"
+regex = '(?i)mumble'
+product = "mumble"
+
+[[sig]]
+id = "nats-banner-info"
+aliases = ["nats-banner-info"]
+description = "NATS server"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [4222]
+message = "NATS server"
+source = "svc_text"
+regex = '(?i)nats'
+product = "nats"
+
+[[sig]]
+id = "ntp-banner-detect"
+aliases = ["ntp-banner-detect"]
+description = "NTP service"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [123]
+message = "NTP service"
+source = "svc_text"
+regex = '(?i)ntp'
+product = "ntp"
+
+[[sig]]
+id = "ntp-banner-info"
+aliases = ["ntp-banner-info"]
+description = "NTP service"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [123]
+message = "NTP service"
+source = "svc_text"
+regex = '(?i)ntp'
+product = "ntp"
+
+[[sig]]
+id = "pjl-printer-banner"
+aliases = ["pjl-printer-banner"]
+description = "HP PJL printer"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9100]
+message = "HP PJL printer"
+source = "svc_text"
+regex = '(?i)pjl'
+product = "pjl"
+
+[[sig]]
+id = "rdp-banner-info"
+aliases = ["rdp-banner-info"]
+description = "RDP service"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3389]
+message = "RDP service"
+source = "svc_text"
+regex = '(?i)rdp'
+product = "rdp"
+
+[[sig]]
+id = "rpcbind-banner-info"
+aliases = ["rpcbind-banner-info"]
+description = "RPC portmapper"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [111]
+message = "RPC portmapper"
+source = "svc_text"
+regex = '(?i)rpcbind'
+product = "rpcbind"
+
+[[sig]]
+id = "rsync-banner-info"
+aliases = ["rsync-banner-info"]
+description = "rsync daemon"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [873]
+message = "rsync daemon"
+source = "svc_text"
+regex = '(?i)rsync'
+product = "rsync"
+
+[[sig]]
+id = "rtsp-banner-info"
+aliases = ["rtsp-banner-info"]
+description = "RTSP service"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [554]
+message = "RTSP service"
+source = "svc_text"
+regex = '(?i)rtsp'
+product = "rtsp"
+
+[[sig]]
+id = "sphinx-banner-info"
+aliases = ["sphinx-banner-info"]
+description = "Sphinx search"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9312]
+message = "Sphinx search"
+source = "svc_text"
+regex = '(?i)sphinx'
+product = "sphinx"
+
+[[sig]]
+id = "srt-banner-info"
+aliases = ["srt-banner-info"]
+description = "SRT media"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8888]
+message = "SRT media"
+source = "svc_text"
+regex = '(?i)srt'
+product = "srt"
+
+[[sig]]
+id = "svn-banner-info"
+aliases = ["svn-banner-info"]
+description = "Subversion svnserve"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3690]
+message = "Subversion svnserve"
+source = "svc_text"
+regex = '(?i)subversion'
+product = "subversion"
+
+[[sig]]
+id = "teamspeak-banner-info"
+aliases = ["teamspeak-banner-info"]
+description = "TeamSpeak ServerQuery"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [10011]
+message = "TeamSpeak ServerQuery"
+source = "svc_text"
+regex = '(?i)teamspeak'
+product = "teamspeak"
+
+[[sig]]
+id = "victoriametrics-banner"
+aliases = ["victoriametrics-banner"]
+description = "VictoriaMetrics"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8428]
+message = "VictoriaMetrics"
+source = "svc_text"
+regex = '(?i)victoriametrics'
+product = "victoriametrics"
+
+[[sig]]
+id = "vnc-realvnc-banner"
+aliases = ["vnc-realvnc-banner"]
+description = "RealVNC"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5900]
+message = "RealVNC"
+source = "svc_text"
+regex = '(?i)realvnc'
+product = "realvnc"
+
+[[sig]]
+id = "vnc-tigervnc-banner"
+aliases = ["vnc-tigervnc-banner"]
+description = "TigerVNC"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5900]
+message = "TigerVNC"
+source = "svc_text"
+regex = '(?i)tigervnc'
+product = "tigervnc"
+
+[[sig]]
+id = "vnc-tightvnc-banner"
+aliases = ["vnc-tightvnc-banner"]
+description = "TightVNC"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5900]
+message = "TightVNC"
+source = "svc_text"
+regex = '(?i)tightvnc'
+product = "tightvnc"
+
+[[sig]]
+id = "winrm-banner-info"
+aliases = ["winrm-banner-info"]
+description = "WinRM"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5985]
+message = "WinRM"
+source = "svc_text"
+regex = '(?i)winrm'
+product = "winrm"
+
+[[sig]]
+id = "x11-banner-info"
+aliases = ["x11-banner-info"]
+description = "X11 server"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6000]
+message = "X11 server"
+source = "svc_text"
+regex = '(?i)x11'
+product = "x11"
+
+[[sig]]
+id = "x11-open-detect"
+aliases = ["x11-open-detect"]
+description = "X11 server reachable (often unauth)"
+category = "misc"
+kind = "banner"
+severity = "high"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6000]
+message = "X11 server reachable (often unauth)"
+source = "svc_text"
+regex = '(?i)x11'
+product = "x11"
+
+[[sig]]
+id = "xmpp-ejabberd-banner"
+aliases = ["xmpp-ejabberd-banner"]
+description = "ejabberd XMPP"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5222]
+message = "ejabberd XMPP"
+source = "svc_text"
+regex = '(?i)ejabberd'
+product = "ejabberd"
+
+[[sig]]
+id = "xmpp-prosody-banner"
+aliases = ["xmpp-prosody-banner"]
+description = "Prosody XMPP"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5222]
+message = "Prosody XMPP"
+source = "svc_text"
+regex = '(?i)prosody'
+product = "prosody"
+
+[[sig]]
+id = "zookeeper-banner-info"
+aliases = ["zookeeper-banner-info"]
+description = "Apache ZooKeeper"
+category = "misc"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [2181]
+message = "Apache ZooKeeper"
+source = "svc_text"
+regex = '(?i)zookeeper'
+product = "zookeeper"
+

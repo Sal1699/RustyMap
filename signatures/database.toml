@@ -1,0 +1,449 @@
+# signatures/database.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "aerospike-banner-info"
+aliases = ["aerospike-banner-info"]
+description = "Aerospike"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3000]
+message = "Aerospike"
+source = "svc_text"
+regex = '(?i)aerospike'
+product = "aerospike"
+
+[[sig]]
+id = "couchbase-exposed"
+aliases = ["couchbase-exposed"]
+description = "Detect an exposed Couchbase management interface"
+category = "database"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [8091, 8092]
+message = "Detect an exposed Couchbase management interface"
+[sig.match]
+all = [{ path = "/pools", all_words = ["couchbase", "implementationversion"] }]
+
+[[sig]]
+id = "db-arangodb-banner"
+aliases = ["db-arangodb-banner"]
+description = "ArangoDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8529]
+message = "ArangoDB"
+source = "svc_text"
+regex = '(?i)arangodb'
+product = "arangodb"
+
+[[sig]]
+id = "db-cassandra-banner"
+aliases = ["db-cassandra-banner"]
+description = "Apache Cassandra"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9042]
+message = "Apache Cassandra"
+source = "svc_text"
+regex = '(?i)cassandra'
+product = "cassandra"
+
+[[sig]]
+id = "db-clickhouse-native"
+aliases = ["db-clickhouse-native"]
+description = "ClickHouse native"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9000]
+message = "ClickHouse native"
+source = "svc_text"
+regex = '(?i)clickhouse'
+product = "clickhouse"
+
+[[sig]]
+id = "db-cockroach-banner"
+aliases = ["db-cockroach-banner"]
+description = "CockroachDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [26257]
+message = "CockroachDB"
+source = "svc_text"
+regex = '(?i)cockroachdb'
+product = "cockroachdb"
+
+[[sig]]
+id = "db-couchdb-banner"
+aliases = ["db-couchdb-banner"]
+description = "CouchDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5984]
+message = "CouchDB"
+source = "svc_text"
+regex = '(?i)couchdb'
+product = "couchdb"
+
+[[sig]]
+id = "db-db2-banner"
+aliases = ["db-db2-banner"]
+description = "IBM Db2"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [50000]
+message = "IBM Db2"
+source = "svc_text"
+regex = '(?i)db2'
+product = "db2"
+
+[[sig]]
+id = "db-elasticsearch-banner"
+aliases = ["db-elasticsearch-banner"]
+description = "Elasticsearch"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9200]
+message = "Elasticsearch"
+source = "svc_text"
+regex = '(?i)elasticsearch'
+product = "elasticsearch"
+
+[[sig]]
+id = "db-influxdb-banner"
+aliases = ["db-influxdb-banner"]
+description = "InfluxDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8086]
+message = "InfluxDB"
+source = "svc_text"
+regex = '(?i)influxdb'
+product = "influxdb"
+
+[[sig]]
+id = "db-mariadb-banner"
+aliases = ["db-mariadb-banner"]
+description = "MariaDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3306]
+message = "MariaDB"
+source = "svc_text"
+regex = '(?i)mariadb'
+product = "mariadb"
+
+[[sig]]
+id = "db-memcached-banner"
+aliases = ["db-memcached-banner"]
+description = "Memcached"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [11211]
+message = "Memcached"
+source = "svc_text"
+regex = '(?i)memcached'
+product = "memcached"
+
+[[sig]]
+id = "db-mongodb-banner"
+aliases = ["db-mongodb-banner"]
+description = "MongoDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [27017]
+message = "MongoDB"
+source = "svc_text"
+regex = '(?i)mongodb'
+product = "mongodb"
+
+[[sig]]
+id = "db-mssql-banner"
+aliases = ["db-mssql-banner"]
+description = "Microsoft SQL Server"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [1433]
+message = "Microsoft SQL Server"
+source = "svc_text"
+regex = '(?i)microsoft sql server'
+product = "microsoft sql server"
+
+[[sig]]
+id = "db-neo4j-banner"
+aliases = ["db-neo4j-banner"]
+description = "Neo4j Bolt"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [7687]
+message = "Neo4j Bolt"
+source = "svc_text"
+regex = '(?i)neo4j'
+product = "neo4j"
+
+[[sig]]
+id = "db-oracle-tns-banner"
+aliases = ["db-oracle-tns-banner"]
+description = "Oracle TNS listener"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [1521]
+message = "Oracle TNS listener"
+source = "svc_text"
+regex = '(?i)oracle'
+product = "oracle"
+
+[[sig]]
+id = "db-percona-banner"
+aliases = ["db-percona-banner"]
+description = "Percona Server"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3306]
+message = "Percona Server"
+source = "svc_text"
+regex = '(?i)percona'
+product = "percona"
+
+[[sig]]
+id = "db-postgres-banner"
+aliases = ["db-postgres-banner"]
+description = "PostgreSQL"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5432]
+message = "PostgreSQL"
+source = "svc_text"
+regex = '(?i)postgresql'
+product = "postgresql"
+
+[[sig]]
+id = "db-redis-banner"
+aliases = ["db-redis-banner"]
+description = "Redis"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [6379]
+message = "Redis"
+source = "svc_text"
+regex = '(?i)redis'
+product = "redis"
+
+[[sig]]
+id = "db-rethinkdb-banner"
+aliases = ["db-rethinkdb-banner"]
+description = "RethinkDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [28015]
+message = "RethinkDB"
+source = "svc_text"
+regex = '(?i)rethinkdb'
+product = "rethinkdb"
+
+[[sig]]
+id = "greenplum-banner-info"
+aliases = ["greenplum-banner-info"]
+description = "Greenplum"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5432]
+message = "Greenplum"
+source = "svc_text"
+regex = '(?i)greenplum'
+product = "greenplum"
+
+[[sig]]
+id = "mongo-express-exposed"
+aliases = ["mongo-express-exposed"]
+description = "Detect an exposed Mongo Express web admin UI"
+category = "database"
+kind = "detect"
+severity = "high"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [80, 8081, 8082]
+message = "Mongo Express admin UI reachable without authentication — full MongoDB access"
+[sig.match]
+all = [{ path = "/", all_words = ["mongo express", "mongoexpress"] }]
+
+[[sig]]
+id = "questdb-banner-info"
+aliases = ["questdb-banner-info"]
+description = "QuestDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9000]
+message = "QuestDB"
+source = "svc_text"
+regex = '(?i)questdb'
+product = "questdb"
+
+[[sig]]
+id = "riak-banner-info"
+aliases = ["riak-banner-info"]
+description = "Riak"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [8098]
+message = "Riak"
+source = "svc_text"
+regex = '(?i)riak'
+product = "riak"
+
+[[sig]]
+id = "scylla-banner-info"
+aliases = ["scylla-banner-info"]
+description = "ScyllaDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [9042]
+message = "ScyllaDB"
+source = "svc_text"
+regex = '(?i)scylla'
+product = "scylla"
+
+[[sig]]
+id = "tarantool-banner-info"
+aliases = ["tarantool-banner-info"]
+description = "Tarantool"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [3301]
+message = "Tarantool"
+source = "svc_text"
+regex = '(?i)tarantool'
+product = "tarantool"
+
+[[sig]]
+id = "timescaledb-banner"
+aliases = ["timescaledb-banner"]
+description = "TimescaleDB"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5432]
+message = "TimescaleDB"
+source = "svc_text"
+regex = '(?i)timescale'
+product = "timescale"
+
+[[sig]]
+id = "vertica-banner-info"
+aliases = ["vertica-banner-info"]
+description = "Vertica"
+category = "database"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [5433]
+message = "Vertica"
+source = "svc_text"
+regex = '(?i)vertica'
+product = "vertica"
+

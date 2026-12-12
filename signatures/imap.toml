@@ -1,0 +1,67 @@
+# signatures/imap.toml — generato da `cargo xtask sig-migrate`
+# NON modificare a mano: rigenerato dal convertitore (Fase 2.2).
+
+[[sig]]
+id = "imap-courier-banner"
+aliases = ["imap-courier-banner"]
+description = "Courier IMAP"
+category = "imap"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [143]
+message = "Courier IMAP"
+source = "svc_text"
+regex = '(?i)courier'
+product = "courier"
+
+[[sig]]
+id = "imap-cyrus-banner"
+aliases = ["imap-cyrus-banner"]
+description = "Cyrus IMAP"
+category = "imap"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [143]
+message = "Cyrus IMAP"
+source = "svc_text"
+regex = '(?i)cyrus'
+product = "cyrus"
+
+[[sig]]
+id = "imap-dovecot-banner"
+aliases = ["imap-dovecot-banner"]
+description = "Dovecot IMAP"
+category = "imap"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [143]
+message = "Dovecot IMAP"
+source = "svc_text"
+regex = '(?i)dovecot'
+product = "dovecot"
+
+[[sig]]
+id = "imap-exchange-banner"
+aliases = ["imap-exchange-banner"]
+description = "Exchange IMAP"
+category = "imap"
+kind = "banner"
+severity = "info"
+confidence = "firm"
+safety = "safe"
+service = []
+ports_hint = [143]
+message = "Exchange IMAP"
+source = "svc_text"
+regex = '(?i)microsoft exchange'
+product = "microsoft exchange"
+

@@ -938,6 +938,18 @@ mod tests {
     }
 
     #[test]
+    fn generated_signatures_dir_parses_and_compiles() {
+        // Validates every TOML the 2.2 converter emitted: parse + deny_unknown
+        // + compile (regexes, enums, service/ports_hint) + no id clash.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
+        if !dir.exists() {
+            return; // converter not run in this checkout
+        }
+        let sigs = Signatures::load_dir(&dir).expect("signatures/ must parse + compile");
+        assert!(sigs.len() >= 100, "expected the converted sigs, got {}", sigs.len());
+    }
+
+    #[test]
     fn emits_finding_v2_fields() {
         let s = load("[[sig]]\nid=\"http-x\"\nseverity=\"high\"\nconfidence=\"certain\"\nkind=\"exposure\"\ncategory=\"web\"\nmessage=\"X exposed\"\nservice=[\"http\"]\n[sig.match]\nall=[{ path=\"/\", status=[200] }]");
         let f = &s.evaluate(&target("http", &[("/", resp(200, "", "", ""))]))[0];
