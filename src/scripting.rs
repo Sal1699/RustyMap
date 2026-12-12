@@ -3945,6 +3945,90 @@ mod tests {
         assert_eq!(out[0].title, "good");
     }
 
+    // ── 2.3 differential: converted sig vs original script, same input ───
+    fn host_with_service(port: u16, name: &str, banner: &str) -> HostResult {
+        use crate::scanner::{PortResult, PortState};
+        use crate::service_probe::ServiceInfo;
+        use crate::target::Target;
+        HostResult {
+            target: Target { ip: "127.0.0.1".parse().unwrap(), hostname: None, zone: None },
+            up: true,
+            ports: vec![PortResult {
+                port,
+                state: PortState::Open,
+                rtt: Duration::from_millis(1),
+                service: Some(ServiceInfo {
+                    name: Some(name.into()),
+                    banner: (!banner.is_empty()).then(|| banner.into()),
+                    ..Default::default()
+                }),
+            }],
+            elapsed: Duration::from_millis(1),
+            os: None,
+            device: None,
+            mac: None,
+        }
+    }
+
+    #[test]
+    fn differential_banner_sigs_match_scripts() {
+        let _g = NetTestGuard::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
+        if !dir.exists() {
+            return; // converter not run in this checkout
+        }
+        let sigs = crate::signatures::Signatures::load_dir(&dir).unwrap();
+        let builtins = builtin_scripts();
+        let src_of = |id: &str| -> &'static str {
+            builtins.iter().find(|(n, _)| *n == id).map(|(_, s)| *s).expect("script present")
+        };
+
+        // Compatibility mode: on a fixture where the old script's fixed port AND
+        // the service banner both hold, the original script and the converted
+        // banner-form signature must BOTH fire (same (port, title)).
+        let cases: &[(&str, &str, &str, u16)] = &[
+            ("db-redis-banner", "redis", "redis_version:7.2.0", 6379),
+            ("ssh-dropbear-detect", "ssh", "SSH-2.0-dropbear_2022.83", 22),
+            ("ssh-cisco-detect", "ssh", "SSH-2.0-Cisco-1.25", 22),
+            ("ftp-vsftpd-detect", "ftp", "220 (vsFTPd 3.0.5)", 21),
+            ("smtp-postfix-banner", "smtp", "220 mail ESMTP Postfix", 25),
+        ];
+        for (id, svc, banner, port) in cases {
+            let host = host_with_service(*port, svc, banner);
+            let old = run_inline(&[(id, src_of(id))], std::slice::from_ref(&host), &[]);
+            let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
+            assert!(old.iter().any(|f| &f.title == id), "old script {id} fires on its fixture");
+            assert!(new.iter().any(|f| &f.title == id), "converted sig {id} fires (parity)");
+        }
+
+        // Negative: a redis port whose banner is NOT redis -> neither fires it.
+        let host = host_with_service(6379, "redis", "PostgreSQL 14.2 ready");
+        let old = run_inline(&[("db-redis-banner", src_of("db-redis-banner"))], std::slice::from_ref(&host), &[]);
+        let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
+        assert!(!old.iter().any(|f| f.title == "db-redis-banner"), "old: no redis FP");
+        assert!(!new.iter().any(|f| f.title == "db-redis-banner"), "sig: no redis FP");
+    }
+
+    #[test]
+    fn differential_http_sig_fires_on_content() {
+        // http-form: old script is port-bound (fixed port), the sig is
+        // service-bound (intended D2b diff), so the clean check is that the
+        // converted http sig fires on the matching web content.
+        let _g = NetTestGuard::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
+        if !dir.exists() {
+            return;
+        }
+        let sigs = crate::signatures::Signatures::load_dir(&dir).unwrap();
+        let (port, _c, _r) = serve(|path| match path {
+            "/" => resp("200 OK", &[], "Ollama is running"),
+            _ => resp("404 Not Found", &[], ""),
+        });
+        let host = host_with_service(port, "http", "");
+        let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
+        assert!(new.iter().any(|f| f.title == "ollama-exposed"), "ollama http sig fires on content");
+    }
+
     // ── 2.1b signature evaluation against a live (loopback) server ────────
     #[test]
     fn run_signatures_against_live_server() {
