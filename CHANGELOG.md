@@ -4,6 +4,43 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
+## [0.134.0] - 2026-12-12
+
+**Scripting-engine refactor — Fasi 0, 1 e 2 (motore + firme dichiarative).**
+Branch `refactor/fase-2-signatures` (su `refactor/fase-1-engine`). Lab Kali:
+Fase 0 e Fase 1 gate CHIUSI (PASS).
+
+Fase 0 — reti di sicurezza: test di compilazione di tutti i 607 script +
+meta-lint a cricchetto; `--script-stats`; workspace + `cargo xtask script-audit`
+(metriche, 5 schemi in `SCHEMI.md`, baseline); fix anti-FP (redis/old-openssh/
+grafana/banner).
+
+Fase 1 — fondamenta del motore (lab: richieste -72%, 2.5× più veloce):
+- Un solo client HTTP condiviso con `redirect::Policy::none()` + redirect
+  manuali solo dentro il perimetro; `scope_check` su HTTP/TCP/UDP + risolutore
+  DNS legato al perimetro; `--script-unsafe-scope`.
+- Cache HTTP per-scansione con single-flight; soft-404 (`looks_like_404`) in un
+  solo punto; `favicon_hash` (mmh3 Shodan).
+- `ServiceInfo.name`/`tunnel`; helper nativi (`web_ports`/`base_url`/`svc_text`/
+  `has_service`/`port_is`) + moduli Rhai `rm/*`; `http_request(#{follow})`.
+- Finding v2 (enum severity/confidence/kind, `redact()`, dedup per host/port/
+  title); JSON `schema_version:2` + `script_findings`; campo `service` dal
+  servizio rilevato + `tunnel`.
+- Runner unico parallelo (`--script-concurrency`), timeout reale per-script
+  (`--script-timeout` + clamp di rete), isolamento (catch_unwind).
+
+Fase 2 — da codice a firme dichiarative (parte 1):
+- Motore di firme TOML `signatures/` (`--signatures <dir>` + built-in), stessi
+  matcher/Finding v2 degli script, valutato sopra il livello HTTP/cache.
+- `cargo xtask sig-migrate`: **173 firme generate** dagli skeleton rigidi
+  (`docs/refactor/migrazione.md`); 434 script restano Rhai (complessi/fuori
+  schema). Test differenziale di parità (script ↔ firma). Le firme non sono
+  ancora attivate nel binario (rimozione dei `.rhai` migrati = passo separato).
+
+Flag nuovi: `--script-unsafe-scope`, `--script-timeout`, `--script-concurrency`,
+`--signatures`; `--script-arg http.follow/http.max_body/http.useragent/
+http.soft404_threshold`. Dipendenza nuova: `murmur3`.
+
 ## [0.132.0] - 2026-12-06
 
 **[opt-in] `--host-parallel N` — parallel-host connect sweep with a GLOBAL fd
