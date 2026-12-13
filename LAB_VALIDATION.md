@@ -313,3 +313,44 @@ stesso title → dedup D1g ne tiene uno). JSON: `script_findings` aggiunto (D1i)
 | seq==par | PASS (0 diff) |
 
 Output grezzo (oscurato) in `docs/refactor/fase1/` sul lab.
+
+---
+
+## Refactor scripting — Fase 2 (2026-12-13)
+
+**Branch:** `refactor/fase-2-signatures` (HEAD = `e7b967e`), `rustymap` v0.134.0.
+Motore firme dichiarative + 173 firme generate da `sig-migrate`. Lab Kali
+dell'utente.
+
+### Test: parità firme-vs-script
+Due scansioni su MSF2 (172.17.0.2) + DVWA (172.17.0.3):
+- **A) Script only** (baseline): built-in `.rhai` → `scripts.json` (13 finding).
+- **B) Signatures only**: `--no-builtin-scripts --signatures signatures/` →
+  `sigs.json` (3 finding). Confronto su `{host,port,title,severity}`.
+
+**Parità banner (3/3 MATCH):** `http-apache-banner` (172.17.0.2:80 e
+172.17.0.3:80) + `mysql-version-bnr` (172.17.0.2:3306) — host/port/title/severity
+identici (differenza cosmetica: gli script aggiungono `: ` trailing
+dall'interpolazione Rhai; le firme producono il messaggio pulito).
+
+**Solo negli script (10):** `http-missing-security-headers`, `http-phpinfo`,
+`http-phpinfo-exposed`, `http-phpmyadmin`, `http-server-tech` (×2),
+`default-cred-likely`, `mysql-greeting`, `http-robots` — tutti script HTTP
+attivi / logica non-triviale, **NON convertiti di proposito** (restano Rhai).
+
+**Solo nelle firme: 0** (nessun falso positivo).
+
+### Gate Fase 2 — **PASS**
+| Criterio | Esito |
+|----------|-------|
+| Parità banner (host/port/title/severity) | PASS (3/3) |
+| Nessun FP dalle firme | PASS (0 extra) |
+| Nessun FN banner | PASS (3/3) |
+| `--signatures` + `--no-builtin-scripts` | PASS |
+
+> Nota copertura: i target MSF2+DVWA espongono solo banner apache/mysql (+ gli
+> HTTP attivi non convertiti), quindi **solo 3 delle 173 firme** sono state
+> esercitate su target reali. Il meccanismo (estrazione banner-form uniforme) è
+> validato dai 5 differenziali unit + dal test parse/compile di tutte le 173;
+> le altre 170 firme non sono state esercitate su servizi reali in questo lab
+> (servono target con redis/ssh/ftp/smtp/… per esercitarle).
