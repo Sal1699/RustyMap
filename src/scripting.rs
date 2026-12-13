@@ -4029,6 +4029,53 @@ mod tests {
         assert!(new.iter().any(|f| f.title == "ollama-exposed"), "ollama http sig fires on content");
     }
 
+    #[test]
+    fn differential_all_banner_sigs_parity() {
+        // Comprehensive offline parity gate for 2.4: for EVERY converted
+        // banner-form script, synthesize the banner it seeks and require the
+        // original .rhai and the generated signature to BOTH fire. No lab.
+        let _g = NetTestGuard::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
+        if !dir.exists() {
+            return;
+        }
+        let sigs = crate::signatures::Signatures::load_dir(&dir).unwrap();
+        let word_re = regex::Regex::new(r#"s\.contains\("([^"]+)"\)"#).unwrap();
+        let port_re = regex::Regex::new(r"p\.port != (\d+)").unwrap();
+        let mut checked = 0usize;
+        let mut failures: Vec<String> = Vec::new();
+        for (name, src) in builtin_scripts() {
+            // same convertibility predicate as the converter's try_d_banner
+            if !src.contains("let svc = p.service") || !src.contains("svc.banner") {
+                continue;
+            }
+            let words: Vec<String> =
+                word_re.captures_iter(src).filter_map(|c| c.get(1).map(|m| m.as_str().to_string())).collect();
+            if words.len() != 1 || src.matches("findings.push").count() != 1 {
+                continue;
+            }
+            let word = &words[0];
+            let Some(port) = port_re.captures(src).and_then(|c| c.get(1)).and_then(|m| m.as_str().parse::<u16>().ok())
+            else {
+                continue;
+            };
+            // Non-web service name so run_signatures does no HTTP fetch; the
+            // banner carries the word the script/sig look for.
+            let host = host_with_service(port, "x", word);
+            let old = run_inline(&[(name, src)], std::slice::from_ref(&host), &[]);
+            let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
+            let old_fired = old.iter().any(|f| f.title.as_str() == name);
+            let new_fired = new.iter().any(|f| f.title.as_str() == name);
+            checked += 1;
+            if !(old_fired && new_fired) {
+                failures.push(format!("{name}: old={old_fired} new={new_fired} word='{word}' port={port}"));
+            }
+        }
+        assert!(checked >= 100, "expected ~130 banner sigs exercised, got {checked}");
+        assert!(failures.is_empty(), "parity failures ({}/{checked}):\n{}", failures.len(), failures.join("\n"));
+        eprintln!("[differential] banner parity OK on {checked} converted signatures");
+    }
+
     // ── 2.1b signature evaluation against a live (loopback) server ────────
     #[test]
     fn run_signatures_against_live_server() {
