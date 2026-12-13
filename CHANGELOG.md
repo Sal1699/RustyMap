@@ -4,7 +4,7 @@ All notable changes to RustyMap are recorded here.
 Versioning policy: `0.MINOR.PATCH` until the 1.0 stable cut. MINOR adds
 functionality, PATCH fixes bugs or cleans up internals.
 
-## [0.134.0] - 2026-12-12
+## [0.134.0] - 2026-12-13
 
 **Scripting-engine refactor — Fasi 0, 1 e 2 (motore + firme dichiarative).**
 Branch `refactor/fase-2-signatures` (su `refactor/fase-1-engine`). Lab Kali:
@@ -29,13 +29,22 @@ Fase 1 — fondamenta del motore (lab: richieste -72%, 2.5× più veloce):
 - Runner unico parallelo (`--script-concurrency`), timeout reale per-script
   (`--script-timeout` + clamp di rete), isolamento (catch_unwind).
 
-Fase 2 — da codice a firme dichiarative (parte 1):
+Fase 2 — da codice a firme dichiarative:
 - Motore di firme TOML `signatures/` (`--signatures <dir>` + built-in), stessi
   matcher/Finding v2 degli script, valutato sopra il livello HTTP/cache.
-- `cargo xtask sig-migrate`: **173 firme generate** dagli skeleton rigidi
-  (`docs/refactor/migrazione.md`); 434 script restano Rhai (complessi/fuori
-  schema). Test differenziale di parità (script ↔ firma). Le firme non sono
-  ancora attivate nel binario (rimozione dei `.rhai` migrati = passo separato).
+- `cargo xtask sig-migrate`: firme generate dagli skeleton rigidi banner +
+  http single-check (`docs/refactor/migrazione.md`); gli script complessi/fuori
+  schema restano Rhai. Test differenziale di parità (script ↔ firma).
+- **2.4 — attivazione + migrazione completata:** le **173 firme sono embeddate
+  in `builtin()`** (scattano di default come prima gli script) e i **173
+  `.rhai` migrati sono rimossi** (atomico). Un gate http esaustivo
+  (`differential_all_http_sigs_fire_on_content`) ha scoperto che 10/14 firme
+  http del convertitore erano conversioni che restringevano un OR in AND
+  (potenziali falsi negativi): sono state **riscritte a mano fedelmente** in
+  `signatures/web-exposure.toml` (matcher `words`/`any`/`part`), e il migratore
+  ora salta i pattern che non può rappresentare (disgiunzione / header /
+  multi-parola) invece di convertirli male. Gate banner sig-only 159/159, http
+  14/14.
 
 Flag nuovi: `--script-unsafe-scope`, `--script-timeout`, `--script-concurrency`,
 `--signatures`; `--script-arg http.follow/http.max_body/http.useragent/

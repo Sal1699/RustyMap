@@ -1470,7 +1470,6 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("smtp-banner", include_str!("../scripts/smtp-banner.rhai")),
         ("ssdp-upnp-info", include_str!("../scripts/ssdp-upnp-info.rhai")),
         // ── v0.73.0 batch: modern services (2020–2026) + web exposures ──
-        ("ollama-exposed", include_str!("../scripts/ollama-exposed.rhai")),
         ("qdrant-exposed", include_str!("../scripts/qdrant-exposed.rhai")),
         ("meilisearch-exposed", include_str!("../scripts/meilisearch-exposed.rhai")),
         ("weaviate-exposed", include_str!("../scripts/weaviate-exposed.rhai")),
@@ -1481,20 +1480,10 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("immich-exposed", include_str!("../scripts/immich-exposed.rhai")),
         ("n8n-exposed", include_str!("../scripts/n8n-exposed.rhai")),
         ("uptime-kuma-exposed", include_str!("../scripts/uptime-kuma-exposed.rhai")),
-        ("minio-console-exposed", include_str!("../scripts/minio-console-exposed.rhai")),
-        ("seaweedfs-exposed", include_str!("../scripts/seaweedfs-exposed.rhai")),
         ("modern-redis-fork-info", include_str!("../scripts/modern-redis-fork-info.rhai")),
-        ("redpanda-admin-exposed", include_str!("../scripts/redpanda-admin-exposed.rhai")),
         ("coolify-exposed", include_str!("../scripts/coolify-exposed.rhai")),
         ("traefik-dashboard-exposed", include_str!("../scripts/traefik-dashboard-exposed.rhai")),
         ("openobserve-exposed", include_str!("../scripts/openobserve-exposed.rhai")),
-        ("signoz-exposed", include_str!("../scripts/signoz-exposed.rhai")),
-        ("jaeger-ui-exposed", include_str!("../scripts/jaeger-ui-exposed.rhai")),
-        ("loki-exposed", include_str!("../scripts/loki-exposed.rhai")),
-        ("victoriametrics-exposed", include_str!("../scripts/victoriametrics-exposed.rhai")),
-        ("node-exporter-exposed", include_str!("../scripts/node-exporter-exposed.rhai")),
-        ("cadvisor-exposed", include_str!("../scripts/cadvisor-exposed.rhai")),
-        ("grafana-alloy-exposed", include_str!("../scripts/grafana-alloy-exposed.rhai")),
         ("http-env-exposed", include_str!("../scripts/http-env-exposed.rhai")),
         ("http-open-dir", include_str!("../scripts/http-open-dir.rhai")),
         ("http-swagger-exposed", include_str!("../scripts/http-swagger-exposed.rhai")),
@@ -1507,7 +1496,6 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("http-wordpress-detect", include_str!("../scripts/http-wordpress-detect.rhai")),
         ("http-wp-user-enum", include_str!("../scripts/http-wp-user-enum.rhai")),
         ("http-nextjs-detect", include_str!("../scripts/http-nextjs-detect.rhai")),
-        ("http-vite-dev", include_str!("../scripts/http-vite-dev.rhai")),
         ("clamav-clamd", include_str!("../scripts/clamav-clamd.rhai")),
         ("zookeeper-ruok", include_str!("../scripts/zookeeper-ruok.rhai")),
         ("nats-info", include_str!("../scripts/nats-info.rhai")),
@@ -1515,9 +1503,7 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("rtsp-options", include_str!("../scripts/rtsp-options.rhai")),
         ("http-trace-enabled", include_str!("../scripts/http-trace-enabled.rhai")),
         ("sonarqube-exposed", include_str!("../scripts/sonarqube-exposed.rhai")),
-        ("mongo-express-exposed", include_str!("../scripts/mongo-express-exposed.rhai")),
         ("arangodb-exposed", include_str!("../scripts/arangodb-exposed.rhai")),
-        ("couchbase-exposed", include_str!("../scripts/couchbase-exposed.rhai")),
         ("jupyter-no-auth", include_str!("../scripts/jupyter-no-auth.rhai")),
         ("smtp-starttls-check", include_str!("../scripts/smtp-starttls-check.rhai")),
         ("http-xmlrpc-exposed", include_str!("../scripts/http-xmlrpc-exposed.rhai")),
@@ -1526,12 +1512,10 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("nacos-exposed", include_str!("../scripts/nacos-exposed.rhai")),
         ("activemq-openwire", include_str!("../scripts/activemq-openwire.rhai")),
         ("afp-exposed", include_str!("../scripts/afp-exposed.rhai")),
-        ("amqp-rabbitmq", include_str!("../scripts/amqp-rabbitmq.rhai")),
         ("bacnet-exposed", include_str!("../scripts/bacnet-exposed.rhai")),
         ("bmc-redfish", include_str!("../scripts/bmc-redfish.rhai")),
         ("cassandra-exposed", include_str!("../scripts/cassandra-exposed.rhai")),
         ("chargen-service", include_str!("../scripts/chargen-service.rhai")),
-        ("clickhouse-native", include_str!("../scripts/clickhouse-native.rhai")),
         ("coap-exposed", include_str!("../scripts/coap-exposed.rhai")),
         ("cockpit-exposed", include_str!("../scripts/cockpit-exposed.rhai")),
         ("cockroachdb-exposed", include_str!("../scripts/cockroachdb-exposed.rhai")),
@@ -1545,16 +1529,9 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("echo-service", include_str!("../scripts/echo-service.rhai")),
         ("es-transport-exposed", include_str!("../scripts/es-transport-exposed.rhai")),
         ("ethernetip-exposed", include_str!("../scripts/ethernetip-exposed.rhai")),
-        ("finger-exposed", include_str!("../scripts/finger-exposed.rhai")),
         ("firebird-exposed", include_str!("../scripts/firebird-exposed.rhai")),
-        ("ftp-filezilla", include_str!("../scripts/ftp-filezilla.rhai")),
-        ("ftp-microsoft", include_str!("../scripts/ftp-microsoft.rhai")),
-        ("ftp-proftpd-detect", include_str!("../scripts/ftp-proftpd-detect.rhai")),
-        ("ftp-pureftpd-detect", include_str!("../scripts/ftp-pureftpd-detect.rhai")),
-        ("ftp-vsftpd-detect", include_str!("../scripts/ftp-vsftpd-detect.rhai")),
         ("git-daemon-exposed", include_str!("../scripts/git-daemon-exposed.rhai")),
         ("global-catalog-exp", include_str!("../scripts/global-catalog-exp.rhai")),
-        ("grafana-3000-exposed", include_str!("../scripts/grafana-3000-exposed.rhai")),
         ("graylog-gelf-exposed", include_str!("../scripts/graylog-gelf-exposed.rhai")),
         ("hbase-master-exposed", include_str!("../scripts/hbase-master-exposed.rhai")),
         ("http-actuator-beans", include_str!("../scripts/http-actuator-beans.rhai")),
@@ -1635,83 +1612,50 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("http-zabbix-detect", include_str!("../scripts/http-zabbix-detect.rhai")),
         ("ident-service", include_str!("../scripts/ident-service.rhai")),
         ("iec104-exposed", include_str!("../scripts/iec104-exposed.rhai")),
-        ("imap-courier", include_str!("../scripts/imap-courier.rhai")),
-        ("imap-dovecot", include_str!("../scripts/imap-dovecot.rhai")),
         ("ipp-cups-exposed", include_str!("../scripts/ipp-cups-exposed.rhai")),
-        ("irc-ngircd", include_str!("../scripts/irc-ngircd.rhai")),
-        ("irc-unrealircd", include_str!("../scripts/irc-unrealircd.rhai")),
         ("isakmp-exposed", include_str!("../scripts/isakmp-exposed.rhai")),
         ("iscsi-exposed", include_str!("../scripts/iscsi-exposed.rhai")),
         ("jetdirect-exposed", include_str!("../scripts/jetdirect-exposed.rhai")),
         ("kerberos-exposed", include_str!("../scripts/kerberos-exposed.rhai")),
-        ("kibana-5601-exposed", include_str!("../scripts/kibana-5601-exposed.rhai")),
         ("l2tp-exposed", include_str!("../scripts/l2tp-exposed.rhai")),
         ("ldaps-exposed", include_str!("../scripts/ldaps-exposed.rhai")),
         ("logstash-beats-exp", include_str!("../scripts/logstash-beats-exp.rhai")),
         ("lpd-exposed", include_str!("../scripts/lpd-exposed.rhai")),
         ("modbus-exposed", include_str!("../scripts/modbus-exposed.rhai")),
-        ("mongodb-banner", include_str!("../scripts/mongodb-banner.rhai")),
-        ("mqtt-mosquitto", include_str!("../scripts/mqtt-mosquitto.rhai")),
         ("msrpc-epmap-exposed", include_str!("../scripts/msrpc-epmap-exposed.rhai")),
-        ("mysql-mariadb", include_str!("../scripts/mysql-mariadb.rhai")),
-        ("mysql-version-bnr", include_str!("../scripts/mysql-version-bnr.rhai")),
         ("netbios-dgram-exp", include_str!("../scripts/netbios-dgram-exp.rhai")),
         ("netbios-name-svc", include_str!("../scripts/netbios-name-svc.rhai")),
         ("niagara-fox-exposed", include_str!("../scripts/niagara-fox-exposed.rhai")),
         ("nrpe-exposed", include_str!("../scripts/nrpe-exposed.rhai")),
         ("nsq-exposed", include_str!("../scripts/nsq-exposed.rhai")),
-        ("ntp-banner-detect", include_str!("../scripts/ntp-banner-detect.rhai")),
         ("openvpn-exposed", include_str!("../scripts/openvpn-exposed.rhai")),
         ("oracle-tns-exposed", include_str!("../scripts/oracle-tns-exposed.rhai")),
         ("pcanywhere-exposed", include_str!("../scripts/pcanywhere-exposed.rhai")),
-        ("pop3-dovecot", include_str!("../scripts/pop3-dovecot.rhai")),
         ("portmap-service", include_str!("../scripts/portmap-service.rhai")),
-        ("postgres-banner", include_str!("../scripts/postgres-banner.rhai")),
         ("pptp-exposed", include_str!("../scripts/pptp-exposed.rhai")),
         ("profinet-exposed", include_str!("../scripts/profinet-exposed.rhai")),
         ("proxmox-exposed", include_str!("../scripts/proxmox-exposed.rhai")),
         ("pulsar-exposed", include_str!("../scripts/pulsar-exposed.rhai")),
-        ("rdp-banner-detect", include_str!("../scripts/rdp-banner-detect.rhai")),
         ("rdp-gateway-exposed", include_str!("../scripts/rdp-gateway-exposed.rhai")),
         ("redis-cluster-bus", include_str!("../scripts/redis-cluster-bus.rhai")),
         ("redis-sentinel-exp", include_str!("../scripts/redis-sentinel-exp.rhai")),
-        ("redis-version-bnr", include_str!("../scripts/redis-version-bnr.rhai")),
         ("rethinkdb-exposed", include_str!("../scripts/rethinkdb-exposed.rhai")),
         ("rexec-service", include_str!("../scripts/rexec-service.rhai")),
         ("rlogin-service", include_str!("../scripts/rlogin-service.rhai")),
         ("rsh-service", include_str!("../scripts/rsh-service.rhai")),
         ("s7comm-exposed", include_str!("../scripts/s7comm-exposed.rhai")),
-        ("sip-asterisk", include_str!("../scripts/sip-asterisk.rhai")),
-        ("sip-freeswitch", include_str!("../scripts/sip-freeswitch.rhai")),
         ("sip-tls-exposed", include_str!("../scripts/sip-tls-exposed.rhai")),
-        ("smtp-exchange-bnr", include_str!("../scripts/smtp-exchange-bnr.rhai")),
-        ("smtp-exim-detect", include_str!("../scripts/smtp-exim-detect.rhai")),
-        ("smtp-open-helo", include_str!("../scripts/smtp-open-helo.rhai")),
-        ("smtp-postfix", include_str!("../scripts/smtp-postfix.rhai")),
-        ("smtp-sendmail", include_str!("../scripts/smtp-sendmail.rhai")),
         ("snmptrap-service", include_str!("../scripts/snmptrap-service.rhai")),
         ("splunkd-mgmt-exposed", include_str!("../scripts/splunkd-mgmt-exposed.rhai")),
-        ("ssh-cisco-detect", include_str!("../scripts/ssh-cisco-detect.rhai")),
-        ("ssh-dropbear-detect", include_str!("../scripts/ssh-dropbear-detect.rhai")),
-        ("ssh-huawei-detect", include_str!("../scripts/ssh-huawei-detect.rhai")),
-        ("ssh-libssh", include_str!("../scripts/ssh-libssh.rhai")),
-        ("ssh-mikrotik-detect", include_str!("../scripts/ssh-mikrotik-detect.rhai")),
-        ("ssh-paramiko", include_str!("../scripts/ssh-paramiko.rhai")),
         ("svn-exposed", include_str!("../scripts/svn-exposed.rhai")),
-        ("telnet-busybox", include_str!("../scripts/telnet-busybox.rhai")),
-        ("telnet-cisco-detect", include_str!("../scripts/telnet-cisco-detect.rhai")),
-        ("telnet-linux-login", include_str!("../scripts/telnet-linux-login.rhai")),
         ("tftp-service", include_str!("../scripts/tftp-service.rhai")),
         ("upnp-exposed", include_str!("../scripts/upnp-exposed.rhai")),
         ("vmware-authd", include_str!("../scripts/vmware-authd.rhai")),
-        ("vmware-vsphere-8443", include_str!("../scripts/vmware-vsphere-8443.rhai")),
         ("vnc-http-exposed", include_str!("../scripts/vnc-http-exposed.rhai")),
-        ("vnc-version-bnr", include_str!("../scripts/vnc-version-bnr.rhai")),
         ("winbox-exposed", include_str!("../scripts/winbox-exposed.rhai")),
         ("winrm-http-exposed", include_str!("../scripts/winrm-http-exposed.rhai")),
         ("winrm-https-exposed", include_str!("../scripts/winrm-https-exposed.rhai")),
         ("x11-6001-exposed", include_str!("../scripts/x11-6001-exposed.rhai")),
-        ("x11-open-detect", include_str!("../scripts/x11-open-detect.rhai")),
         ("zabbix-agent-exposed", include_str!("../scripts/zabbix-agent-exposed.rhai")),
         ("zeromq-exposed", include_str!("../scripts/zeromq-exposed.rhai")),
         ("http-phpmyadmin-detect", include_str!("../scripts/http-phpmyadmin-detect.rhai")),
@@ -1829,123 +1773,6 @@ pub fn builtin_scripts() -> Vec<(&'static str, &'static str)> {
         ("http-gotify-detect", include_str!("../scripts/http-gotify-detect.rhai")),
         ("http-ntfy-detect", include_str!("../scripts/http-ntfy-detect.rhai")),
         ("http-changedetection-detect", include_str!("../scripts/http-changedetection-detect.rhai")),
-        ("ssh-libssh-banner", include_str!("../scripts/ssh-libssh-banner.rhai")),
-        ("ssh-paramiko-banner", include_str!("../scripts/ssh-paramiko-banner.rhai")),
-        ("ssh-cisco-banner", include_str!("../scripts/ssh-cisco-banner.rhai")),
-        ("ssh-mikrotik-banner", include_str!("../scripts/ssh-mikrotik-banner.rhai")),
-        ("ssh-tectia-banner", include_str!("../scripts/ssh-tectia-banner.rhai")),
-        ("ssh-bitvise-banner", include_str!("../scripts/ssh-bitvise-banner.rhai")),
-        ("ssh-gitlab-shell-banner", include_str!("../scripts/ssh-gitlab-shell-banner.rhai")),
-        ("ftp-filezilla-banner", include_str!("../scripts/ftp-filezilla-banner.rhai")),
-        ("ftp-msftpd-banner", include_str!("../scripts/ftp-msftpd-banner.rhai")),
-        ("ftp-servu-banner", include_str!("../scripts/ftp-servu-banner.rhai")),
-        ("ftp-bftpd-banner", include_str!("../scripts/ftp-bftpd-banner.rhai")),
-        ("ftp-pyftpdlib-banner", include_str!("../scripts/ftp-pyftpdlib-banner.rhai")),
-        ("smtp-postfix-banner", include_str!("../scripts/smtp-postfix-banner.rhai")),
-        ("smtp-exim-banner", include_str!("../scripts/smtp-exim-banner.rhai")),
-        ("smtp-sendmail-banner", include_str!("../scripts/smtp-sendmail-banner.rhai")),
-        ("smtp-exchange-banner", include_str!("../scripts/smtp-exchange-banner.rhai")),
-        ("smtp-opensmtpd-banner", include_str!("../scripts/smtp-opensmtpd-banner.rhai")),
-        ("smtp-haraka-banner", include_str!("../scripts/smtp-haraka-banner.rhai")),
-        ("smtp-submission-postfix", include_str!("../scripts/smtp-submission-postfix.rhai")),
-        ("imap-dovecot-banner", include_str!("../scripts/imap-dovecot-banner.rhai")),
-        ("imap-courier-banner", include_str!("../scripts/imap-courier-banner.rhai")),
-        ("imap-cyrus-banner", include_str!("../scripts/imap-cyrus-banner.rhai")),
-        ("imap-exchange-banner", include_str!("../scripts/imap-exchange-banner.rhai")),
-        ("pop3-dovecot-banner", include_str!("../scripts/pop3-dovecot-banner.rhai")),
-        ("pop3-courier-banner", include_str!("../scripts/pop3-courier-banner.rhai")),
-        ("pop3-qpopper-banner", include_str!("../scripts/pop3-qpopper-banner.rhai")),
-        ("dns-bind-banner", include_str!("../scripts/dns-bind-banner.rhai")),
-        ("dns-powerdns-banner", include_str!("../scripts/dns-powerdns-banner.rhai")),
-        ("dns-unbound-banner", include_str!("../scripts/dns-unbound-banner.rhai")),
-        ("dns-knot-banner", include_str!("../scripts/dns-knot-banner.rhai")),
-        ("dns-nsd-banner", include_str!("../scripts/dns-nsd-banner.rhai")),
-        ("dns-coredns-banner", include_str!("../scripts/dns-coredns-banner.rhai")),
-        ("telnet-cisco-banner", include_str!("../scripts/telnet-cisco-banner.rhai")),
-        ("telnet-linux-banner", include_str!("../scripts/telnet-linux-banner.rhai")),
-        ("telnet-busybox-banner", include_str!("../scripts/telnet-busybox-banner.rhai")),
-        ("telnet-hp-banner", include_str!("../scripts/telnet-hp-banner.rhai")),
-        ("db-mariadb-banner", include_str!("../scripts/db-mariadb-banner.rhai")),
-        ("db-percona-banner", include_str!("../scripts/db-percona-banner.rhai")),
-        ("db-postgres-banner", include_str!("../scripts/db-postgres-banner.rhai")),
-        ("db-mongodb-banner", include_str!("../scripts/db-mongodb-banner.rhai")),
-        ("db-redis-banner", include_str!("../scripts/db-redis-banner.rhai")),
-        ("db-memcached-banner", include_str!("../scripts/db-memcached-banner.rhai")),
-        ("db-cassandra-banner", include_str!("../scripts/db-cassandra-banner.rhai")),
-        ("db-couchdb-banner", include_str!("../scripts/db-couchdb-banner.rhai")),
-        ("db-influxdb-banner", include_str!("../scripts/db-influxdb-banner.rhai")),
-        ("db-elasticsearch-banner", include_str!("../scripts/db-elasticsearch-banner.rhai")),
-        ("db-oracle-tns-banner", include_str!("../scripts/db-oracle-tns-banner.rhai")),
-        ("db-mssql-banner", include_str!("../scripts/db-mssql-banner.rhai")),
-        ("db-db2-banner", include_str!("../scripts/db-db2-banner.rhai")),
-        ("db-cockroach-banner", include_str!("../scripts/db-cockroach-banner.rhai")),
-        ("db-neo4j-banner", include_str!("../scripts/db-neo4j-banner.rhai")),
-        ("db-arangodb-banner", include_str!("../scripts/db-arangodb-banner.rhai")),
-        ("db-rethinkdb-banner", include_str!("../scripts/db-rethinkdb-banner.rhai")),
-        ("db-clickhouse-native", include_str!("../scripts/db-clickhouse-native.rhai")),
-        ("ldap-openldap-banner", include_str!("../scripts/ldap-openldap-banner.rhai")),
-        ("ldap-ad-banner", include_str!("../scripts/ldap-ad-banner.rhai")),
-        ("rdp-banner-info", include_str!("../scripts/rdp-banner-info.rhai")),
-        ("vnc-realvnc-banner", include_str!("../scripts/vnc-realvnc-banner.rhai")),
-        ("vnc-tightvnc-banner", include_str!("../scripts/vnc-tightvnc-banner.rhai")),
-        ("vnc-tigervnc-banner", include_str!("../scripts/vnc-tigervnc-banner.rhai")),
-        ("ntp-banner-info", include_str!("../scripts/ntp-banner-info.rhai")),
-        ("sip-asterisk-banner", include_str!("../scripts/sip-asterisk-banner.rhai")),
-        ("sip-freeswitch-banner", include_str!("../scripts/sip-freeswitch-banner.rhai")),
-        ("sip-kamailio-banner", include_str!("../scripts/sip-kamailio-banner.rhai")),
-        ("mqtt-mosquitto-banner", include_str!("../scripts/mqtt-mosquitto-banner.rhai")),
-        ("amqp-rabbitmq-banner", include_str!("../scripts/amqp-rabbitmq-banner.rhai")),
-        ("amqp-activemq-banner", include_str!("../scripts/amqp-activemq-banner.rhai")),
-        ("nats-banner-info", include_str!("../scripts/nats-banner-info.rhai")),
-        ("kafka-banner-info", include_str!("../scripts/kafka-banner-info.rhai")),
-        ("zookeeper-banner-info", include_str!("../scripts/zookeeper-banner-info.rhai")),
-        ("rpcbind-banner-info", include_str!("../scripts/rpcbind-banner-info.rhai")),
-        ("rsync-banner-info", include_str!("../scripts/rsync-banner-info.rhai")),
-        ("x11-banner-info", include_str!("../scripts/x11-banner-info.rhai")),
-        ("irc-ircd-banner", include_str!("../scripts/irc-ircd-banner.rhai")),
-        ("irc-unrealircd-banner", include_str!("../scripts/irc-unrealircd-banner.rhai")),
-        ("xmpp-ejabberd-banner", include_str!("../scripts/xmpp-ejabberd-banner.rhai")),
-        ("xmpp-prosody-banner", include_str!("../scripts/xmpp-prosody-banner.rhai")),
-        ("http-apache-banner", include_str!("../scripts/http-apache-banner.rhai")),
-        ("http-nginx-banner", include_str!("../scripts/http-nginx-banner.rhai")),
-        ("http-iis-banner", include_str!("../scripts/http-iis-banner.rhai")),
-        ("http-lighttpd-banner", include_str!("../scripts/http-lighttpd-banner.rhai")),
-        ("http-caddy-banner", include_str!("../scripts/http-caddy-banner.rhai")),
-        ("http-openresty-banner", include_str!("../scripts/http-openresty-banner.rhai")),
-        ("http-tomcat-banner", include_str!("../scripts/http-tomcat-banner.rhai")),
-        ("http-jetty-banner", include_str!("../scripts/http-jetty-banner.rhai")),
-        ("http-gunicorn-banner", include_str!("../scripts/http-gunicorn-banner.rhai")),
-        ("http-uvicorn-banner", include_str!("../scripts/http-uvicorn-banner.rhai")),
-        ("http-kestrel-banner", include_str!("../scripts/http-kestrel-banner.rhai")),
-        ("http-werkzeug-banner", include_str!("../scripts/http-werkzeug-banner.rhai")),
-        ("coap-banner-info", include_str!("../scripts/coap-banner-info.rhai")),
-        ("modbus-banner-info", include_str!("../scripts/modbus-banner-info.rhai")),
-        ("bacnet-banner-info", include_str!("../scripts/bacnet-banner-info.rhai")),
-        ("s7-banner-info", include_str!("../scripts/s7-banner-info.rhai")),
-        ("dnp3-banner-info", include_str!("../scripts/dnp3-banner-info.rhai")),
-        ("ethernetip-banner-info", include_str!("../scripts/ethernetip-banner-info.rhai")),
-        ("iec104-banner-info", include_str!("../scripts/iec104-banner-info.rhai")),
-        ("pjl-printer-banner", include_str!("../scripts/pjl-printer-banner.rhai")),
-        ("ipp-printer-banner", include_str!("../scripts/ipp-printer-banner.rhai")),
-        ("winrm-banner-info", include_str!("../scripts/winrm-banner-info.rhai")),
-        ("docker-registry-banner", include_str!("../scripts/docker-registry-banner.rhai")),
-        ("git-daemon-banner", include_str!("../scripts/git-daemon-banner.rhai")),
-        ("svn-banner-info", include_str!("../scripts/svn-banner-info.rhai")),
-        ("mumble-banner-info", include_str!("../scripts/mumble-banner-info.rhai")),
-        ("teamspeak-banner-info", include_str!("../scripts/teamspeak-banner-info.rhai")),
-        ("minecraft-banner-info", include_str!("../scripts/minecraft-banner-info.rhai")),
-        ("rtsp-banner-info", include_str!("../scripts/rtsp-banner-info.rhai")),
-        ("srt-banner-info", include_str!("../scripts/srt-banner-info.rhai")),
-        ("sphinx-banner-info", include_str!("../scripts/sphinx-banner-info.rhai")),
-        ("riak-banner-info", include_str!("../scripts/riak-banner-info.rhai")),
-        ("scylla-banner-info", include_str!("../scripts/scylla-banner-info.rhai")),
-        ("tarantool-banner-info", include_str!("../scripts/tarantool-banner-info.rhai")),
-        ("aerospike-banner-info", include_str!("../scripts/aerospike-banner-info.rhai")),
-        ("vertica-banner-info", include_str!("../scripts/vertica-banner-info.rhai")),
-        ("greenplum-banner-info", include_str!("../scripts/greenplum-banner-info.rhai")),
-        ("timescaledb-banner", include_str!("../scripts/timescaledb-banner.rhai")),
-        ("questdb-banner-info", include_str!("../scripts/questdb-banner-info.rhai")),
-        ("victoriametrics-banner", include_str!("../scripts/victoriametrics-banner.rhai")),
         ("http-typo3-detect", include_str!("../scripts/http-typo3-detect.rhai")),
         ("http-craftcms-detect", include_str!("../scripts/http-craftcms-detect.rhai")),
         ("http-strapi-detect", include_str!("../scripts/http-strapi-detect.rhai")),
@@ -3971,21 +3798,16 @@ mod tests {
     }
 
     #[test]
-    fn differential_banner_sigs_match_scripts() {
+    fn banner_sigs_fire_on_fixtures() {
+        // Sig-only gate (post-2.4, the source .rhai are deleted): the converted
+        // banner-form signature fires on a service whose banner carries its
+        // marker, and does not fire when the banner is for a different product.
         let _g = NetTestGuard::new();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
         if !dir.exists() {
             return; // converter not run in this checkout
         }
         let sigs = crate::signatures::Signatures::load_dir(&dir).unwrap();
-        let builtins = builtin_scripts();
-        let src_of = |id: &str| -> &'static str {
-            builtins.iter().find(|(n, _)| *n == id).map(|(_, s)| *s).expect("script present")
-        };
-
-        // Compatibility mode: on a fixture where the old script's fixed port AND
-        // the service banner both hold, the original script and the converted
-        // banner-form signature must BOTH fire (same (port, title)).
         let cases: &[(&str, &str, &str, u16)] = &[
             ("db-redis-banner", "redis", "redis_version:7.2.0", 6379),
             ("ssh-dropbear-detect", "ssh", "SSH-2.0-dropbear_2022.83", 22),
@@ -3995,17 +3817,13 @@ mod tests {
         ];
         for (id, svc, banner, port) in cases {
             let host = host_with_service(*port, svc, banner);
-            let old = run_inline(&[(id, src_of(id))], std::slice::from_ref(&host), &[]);
             let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
-            assert!(old.iter().any(|f| &f.title == id), "old script {id} fires on its fixture");
-            assert!(new.iter().any(|f| &f.title == id), "converted sig {id} fires (parity)");
+            assert!(new.iter().any(|f| &f.title == id), "sig {id} fires on its banner fixture");
         }
 
-        // Negative: a redis port whose banner is NOT redis -> neither fires it.
+        // Negative: a redis port whose banner is NOT redis -> the sig must not fire.
         let host = host_with_service(6379, "redis", "PostgreSQL 14.2 ready");
-        let old = run_inline(&[("db-redis-banner", src_of("db-redis-banner"))], std::slice::from_ref(&host), &[]);
         let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
-        assert!(!old.iter().any(|f| f.title == "db-redis-banner"), "old: no redis FP");
         assert!(!new.iter().any(|f| f.title == "db-redis-banner"), "sig: no redis FP");
     }
 
@@ -4030,50 +3848,113 @@ mod tests {
     }
 
     #[test]
-    fn differential_all_banner_sigs_parity() {
-        // Comprehensive offline parity gate for 2.4: for EVERY converted
-        // banner-form script, synthesize the banner it seeks and require the
-        // original .rhai and the generated signature to BOTH fire. No lab.
+    fn all_banner_sigs_fire_on_marker() {
+        // Comprehensive sig-only gate (post-2.4, the source .rhai are deleted):
+        // every banner-form signature must fire when svc_text carries its
+        // product marker. Reads the TOML directly so it needs no scripts; the
+        // 159/159 old-vs-new parity was proven in 2.3 before the .rhai removal.
         let _g = NetTestGuard::new();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
         if !dir.exists() {
             return;
         }
         let sigs = crate::signatures::Signatures::load_dir(&dir).unwrap();
-        let word_re = regex::Regex::new(r#"s\.contains\("([^"]+)"\)"#).unwrap();
-        let port_re = regex::Regex::new(r"p\.port != (\d+)").unwrap();
-        let mut checked = 0usize;
-        let mut failures: Vec<String> = Vec::new();
-        for (name, src) in builtin_scripts() {
-            // same convertibility predicate as the converter's try_d_banner
-            if !src.contains("let svc = p.service") || !src.contains("svc.banner") {
+        let id_re = regex::Regex::new(r#"(?m)^id = "([^"]+)""#).unwrap();
+        let prod_re = regex::Regex::new(r#"(?m)^product = "([^"]+)""#).unwrap();
+        let mut cases: Vec<(String, String)> = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let p = entry.unwrap().path();
+            if p.extension().and_then(|x| x.to_str()) != Some("toml") {
                 continue;
             }
-            let words: Vec<String> =
-                word_re.captures_iter(src).filter_map(|c| c.get(1).map(|m| m.as_str().to_string())).collect();
-            if words.len() != 1 || src.matches("findings.push").count() != 1 {
-                continue;
-            }
-            let word = &words[0];
-            let Some(port) = port_re.captures(src).and_then(|c| c.get(1)).and_then(|m| m.as_str().parse::<u16>().ok())
-            else {
-                continue;
-            };
-            // Non-web service name so run_signatures does no HTTP fetch; the
-            // banner carries the word the script/sig look for.
-            let host = host_with_service(port, "x", word);
-            let old = run_inline(&[(name, src)], std::slice::from_ref(&host), &[]);
-            let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
-            let old_fired = old.iter().any(|f| f.title.as_str() == name);
-            let new_fired = new.iter().any(|f| f.title.as_str() == name);
-            checked += 1;
-            if !(old_fired && new_fired) {
-                failures.push(format!("{name}: old={old_fired} new={new_fired} word='{word}' port={port}"));
+            let text = std::fs::read_to_string(&p).unwrap();
+            for block in text.split("[[sig]]").skip(1) {
+                if !block.contains(r#"source = "svc_text""#) {
+                    continue; // banner form only
+                }
+                let id = id_re.captures(block).and_then(|c| c.get(1)).map(|m| m.as_str().to_string());
+                let product = prod_re.captures(block).and_then(|c| c.get(1)).map(|m| m.as_str().to_string());
+                if let (Some(id), Some(product)) = (id, product) {
+                    cases.push((id, product));
+                }
             }
         }
-        assert!(checked >= 100, "expected ~130 banner sigs exercised, got {checked}");
-        assert!(failures.is_empty(), "parity failures ({}/{checked}):\n{}", failures.len(), failures.join("\n"));
-        eprintln!("[differential] banner parity OK on {checked} converted signatures");
+        assert!(cases.len() >= 100, "expected the converted banner sigs, got {}", cases.len());
+        let mut failures: Vec<String> = Vec::new();
+        for (id, product) in &cases {
+            // Non-web service name so run_signatures does no HTTP fetch; the
+            // banner carries the marker the signature regex looks for.
+            let host = host_with_service(1234, "x", product);
+            let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
+            if !new.iter().any(|f| &f.title == id) {
+                failures.push(format!("{id} (marker '{product}')"));
+            }
+        }
+        assert!(failures.is_empty(), "banner sigs that did not fire ({}/{}):\n  {}", failures.len(), cases.len(), failures.join("\n  "));
+        eprintln!("[sig-gate] all {} banner signatures fire on their marker", cases.len());
+    }
+
+    #[test]
+    fn differential_all_http_sigs_fire_on_content() {
+        // Comprehensive offline gate for 2.4 (http lot): for EVERY converted
+        // http-exposure sig, synthesize a minimal response satisfying ONE of
+        // the source script's trigger branches and require the signature to
+        // fire. Single-marker fixtures on OR-scripts catch the all_words (AND)
+        // narrowing bug; status-only fixtures catch the status-OR-content bug.
+        // No lab.
+        let _g = NetTestGuard::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
+        if !dir.exists() {
+            return;
+        }
+        let sigs = crate::signatures::Signatures::load_dir(&dir).unwrap();
+        // (id, path, status_line, extra_headers, body) — each row hits exactly
+        // one branch of the source .rhai's detection.
+        let cases: &[(&str, &str, &str, &[&str], &str)] = &[
+            ("ollama-exposed", "/", "200 OK", &[], "Ollama is running"),
+            ("grafana-alloy-exposed", "/-/ready", "200 OK", &[], ""),
+            ("signoz-exposed", "/", "200 OK", &[], "<title>SigNoz</title>"),
+            ("loki-exposed", "/loki/api/v1/labels", "200 OK", &[], r#"{"status":"success"}"#),
+            ("cadvisor-exposed", "/metrics", "200 OK", &[], "container_cpu_usage_seconds_total 5"),
+            ("node-exporter-exposed", "/metrics", "200 OK", &[], "node_cpu_seconds_total 5"),
+            ("jaeger-ui-exposed", "/search", "200 OK", &[], "welcome to jaeger"),
+            ("victoriametrics-exposed", "/api/v1/status/tsdb", "200 OK", &[], r#"{"status":"success"}"#),
+            ("couchbase-exposed", "/pools", "200 OK", &[], r#"{"implementationVersion":"7.0.0"}"#),
+            ("mongo-express-exposed", "/", "200 OK", &[], "<h1>Mongo Express</h1>"),
+            ("http-vite-dev", "/@vite/client", "200 OK", &[], "export const createHotContext = () => {}"),
+            ("minio-console-exposed", "/minio/health/live", "200 OK", &[], ""),
+            ("seaweedfs-exposed", "/cluster/status", "200 OK", &[], r#"{"leader":"10.0.0.1:9333"}"#),
+            ("redpanda-admin-exposed", "/v1/status/ready", "200 OK", &[], ""),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for (id, path, status, hdrs, body) in cases {
+            let want = *id;
+            let path = (*path).to_string();
+            let status = (*status).to_string();
+            let hdrs: Vec<String> = hdrs.iter().map(|h| (*h).to_string()).collect();
+            let body = (*body).to_string();
+            let (port, _c, _r) = serve(move |p| {
+                if p == path {
+                    let h: Vec<&str> = hdrs.iter().map(|s| s.as_str()).collect();
+                    resp(&status, &h, &body)
+                } else {
+                    resp("404 Not Found", &[], "")
+                }
+            });
+            let host = host_with_service(port, "http", "");
+            let new = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
+            if !new.iter().any(|f| f.title.as_str() == want) {
+                failures.push(want.to_string());
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "http sigs that did NOT fire on their own content ({}/{}):\n  {}",
+            failures.len(),
+            cases.len(),
+            failures.join("\n  ")
+        );
+        eprintln!("[differential] http parity OK on {} converted signatures", cases.len());
     }
 
     // ── 2.1b signature evaluation against a live (loopback) server ────────

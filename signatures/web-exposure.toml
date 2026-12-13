@@ -1,0 +1,168 @@
+# signatures/web-exposure.toml — MANTENUTO A MANO (Fase 2.4).
+#
+# Firme http-exposure la cui logica di rilevamento usa disgiunzione (`||`),
+# controlli sugli header, o `status-oppure-contenuto`: il migratore rigido
+# (`cargo xtask sig-migrate`) NON le genera (le salta con motivo), perché
+# emetterle come `all_words` restringerebbe l'OR in AND (falsi negativi).
+# Qui sono scritte fedelmente con `words` (= OR), `any`, `part`, e lo `status`
+# ripristinato, così la firma scatta ogni volta che scattava lo script `.rhai`
+# originale (verificato da `differential_all_http_sigs_fire_on_content`).
+
+[[sig]]
+id = "cadvisor-exposed"
+aliases = ["cadvisor-exposed"]
+description = "Detect an exposed cAdvisor container-metrics UI"
+category = "monitoring"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [8080]
+message = "cAdvisor metrics exposed — leaks running containers, images and resource usage"
+[sig.match]
+all = [{ path = "/metrics", status = [200], words = ["container_cpu_usage_seconds_total", "cadvisor_version_info"] }]
+
+[[sig]]
+id = "node-exporter-exposed"
+aliases = ["node-exporter-exposed"]
+description = "Detect an exposed Prometheus node_exporter /metrics"
+category = "monitoring"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [9100]
+message = "node_exporter /metrics exposed — leaks host inventory, mounts, users, kernel/uptime"
+[sig.match]
+all = [{ path = "/metrics", status = [200], words = ["node_cpu_seconds_total", "node_exporter_build_info"] }]
+
+[[sig]]
+id = "jaeger-ui-exposed"
+aliases = ["jaeger-ui-exposed"]
+description = "Detect an exposed Jaeger tracing UI"
+category = "monitoring"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [16686]
+message = "Jaeger UI exposed — traces leak internal service names, URLs and payload fragments"
+[sig.match]
+all = [{ path = "/search", words = ["jaeger ui", "jaeger"] }]
+
+[[sig]]
+id = "victoriametrics-exposed"
+aliases = ["victoriametrics-exposed"]
+description = "Detect an exposed VictoriaMetrics instance"
+category = "monitoring"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [8428]
+message = "VictoriaMetrics open — metrics and label cardinality are queryable without auth"
+[sig.match]
+all = [{ path = "/api/v1/status/tsdb", status = [200], words = ["\"status\"", "seriescountbymetricname"] }]
+
+[[sig]]
+id = "couchbase-exposed"
+aliases = ["couchbase-exposed"]
+description = "Detect an exposed Couchbase management interface"
+category = "database"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [8091, 8092]
+message = "Couchbase management interface exposed"
+[sig.match]
+all = [{ path = "/pools", words = ["couchbase", "implementationversion"] }]
+
+[[sig]]
+id = "mongo-express-exposed"
+aliases = ["mongo-express-exposed"]
+description = "Detect an exposed Mongo Express web admin UI"
+category = "database"
+kind = "detect"
+severity = "high"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [80, 8081, 8082]
+message = "Mongo Express admin UI reachable without authentication — full MongoDB access"
+[sig.match]
+all = [{ path = "/", status = [200], words = ["mongo express", "mongoexpress"] }]
+
+[[sig]]
+id = "http-vite-dev"
+aliases = ["http-vite-dev"]
+description = "Detect a Vite dev server exposed to the network"
+category = "http"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [80, 3000, 5173]
+message = "Vite dev server exposed — HMR/source is reachable; never run dev servers on public interfaces"
+[sig.match]
+all = [{ path = "/@vite/client", status = [200], words = ["createhotcontext", "vite"] }]
+
+[[sig]]
+id = "minio-console-exposed"
+aliases = ["minio-console-exposed"]
+description = "Detect an exposed MinIO console / S3 API"
+category = "storage"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [9000, 9001]
+message = "MinIO endpoint reachable — verify buckets aren't public and default minioadmin creds are changed"
+[sig.match]
+any = [
+  { path = "/minio/health/live", status = [200] },
+  { path = "/minio/health/live", part = "header", words = ["minio"] },
+]
+
+[[sig]]
+id = "seaweedfs-exposed"
+aliases = ["seaweedfs-exposed"]
+description = "Detect an exposed SeaweedFS master/volume/filer"
+category = "storage"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [8080, 8888, 9333]
+message = "SeaweedFS endpoint reachable — verify the filer/volume servers aren't publicly writable"
+[sig.match]
+any = [
+  { path = "/cluster/status", part = "all", words = ["seaweedfs"] },
+  { path = "/cluster/status", words = ["\"leader\""] },
+]
+
+[[sig]]
+id = "redpanda-admin-exposed"
+aliases = ["redpanda-admin-exposed"]
+description = "Detect an exposed Redpanda admin API"
+category = "streaming"
+kind = "detect"
+severity = "medium"
+confidence = "firm"
+safety = "safe"
+service = ["http"]
+ports_hint = [9644]
+message = "Redpanda admin API reachable — cluster config/brokers exposed; restrict the admin listener"
+[sig.match]
+any = [
+  { path = "/v1/status/ready", status = [200] },
+  { path = "/v1/status/ready", words = ["ready"] },
+]

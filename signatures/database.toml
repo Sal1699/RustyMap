@@ -18,21 +18,6 @@ regex = '(?i)aerospike'
 product = "aerospike"
 
 [[sig]]
-id = "couchbase-exposed"
-aliases = ["couchbase-exposed"]
-description = "Detect an exposed Couchbase management interface"
-category = "database"
-kind = "detect"
-severity = "medium"
-confidence = "firm"
-safety = "safe"
-service = ["http"]
-ports_hint = [8091, 8092]
-message = "Detect an exposed Couchbase management interface"
-[sig.match]
-all = [{ path = "/pools", all_words = ["couchbase", "implementationversion"] }]
-
-[[sig]]
 id = "db-arangodb-banner"
 aliases = ["db-arangodb-banner"]
 description = "ArangoDB"
@@ -335,21 +320,6 @@ message = "Greenplum"
 source = "svc_text"
 regex = '(?i)greenplum'
 product = "greenplum"
-
-[[sig]]
-id = "mongo-express-exposed"
-aliases = ["mongo-express-exposed"]
-description = "Detect an exposed Mongo Express web admin UI"
-category = "database"
-kind = "detect"
-severity = "high"
-confidence = "firm"
-safety = "safe"
-service = ["http"]
-ports_hint = [80, 8081, 8082]
-message = "Mongo Express admin UI reachable without authentication — full MongoDB access"
-[sig.match]
-all = [{ path = "/", all_words = ["mongo express", "mongoexpress"] }]
 
 [[sig]]
 id = "questdb-banner-info"

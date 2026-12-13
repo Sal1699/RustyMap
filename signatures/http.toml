@@ -194,21 +194,6 @@ regex = '(?i)uvicorn'
 product = "uvicorn"
 
 [[sig]]
-id = "http-vite-dev"
-aliases = ["http-vite-dev"]
-description = "Detect a Vite dev server exposed to the network"
-category = "http"
-kind = "detect"
-severity = "medium"
-confidence = "firm"
-safety = "safe"
-service = ["http"]
-ports_hint = [80, 3000, 5173]
-message = "Vite dev server exposed — HMR/source is reachable; never run dev servers on public interfaces"
-[sig.match]
-all = [{ path = "/@vite/client", all_words = ["createhotcontext", "vite"] }]
-
-[[sig]]
 id = "http-werkzeug-banner"
 aliases = ["http-werkzeug-banner"]
 description = "Werkzeug (Flask dev)"

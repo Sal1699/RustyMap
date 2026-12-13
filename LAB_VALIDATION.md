@@ -354,3 +354,31 @@ attivi / logica non-triviale, **NON convertiti di proposito** (restano Rhai).
 > validato dai 5 differenziali unit + dal test parse/compile di tutte le 173;
 > le altre 170 firme non sono state esercitate su servizi reali in questo lab
 > (servono target con redis/ssh/ftp/smtp/… per esercitarle).
+
+### 2.4 — attivazione + rimozione .rhai (2026-12-13, dev-box; NEEDS-KALI)
+
+Su ok esplicito utente ("fai entrambi i lotti") le 173 firme sono state
+**embeddate in `builtin()`** (scattano di default) e i **173 `.rhai` migrati
+rimossi** (atomico, commit locale, non pushato).
+
+**Scoperta durante il gate 2.4 (offline, dev-box):** il nuovo gate esaustivo
+`differential_all_http_sigs_fire_on_content` ha dimostrato che **10/14 firme
+http generate da 2.2 erano conversioni ROTTE** — il convertitore trasformava le
+disgiunzioni (`A || B`) del `.rhai` in `all_words=[A,B]` (AND), perdeva lo
+`status`, o mappava i controlli sugli header sul body. Cancellare quei 10
+`.rhai` avrebbe introdotto **falsi negativi** (la firma non scattava dove
+scattava lo script). Firme interessate: `cadvisor-exposed`,
+`node-exporter-exposed`, `jaeger-ui-exposed`, `victoriametrics-exposed`,
+`couchbase-exposed`, `mongo-express-exposed`, `http-vite-dev`,
+`minio-console-exposed`, `seaweedfs-exposed`, `redpanda-admin-exposed`.
+
+**Correzione:** le 10 riscritte a mano fedelmente in `signatures/web-exposure.toml`
+(`words`=OR, `any`, `part="header"`, status ripristinato); il migratore ora
+**salta** gli http con `||`/header/multi-parola invece di convertirli male. Gate
+http 14/14, gate banner sig-only 159/159, suite **805 verde**, clippy verde.
+
+**NEEDS-KALI 2.4:** una scansione `rustymap` **senza** `--signatures` deve
+ritrovare di default le stesse famiglie di finding di prima (quando giravano
+come `.rhai`). Target utili: redis/ssh/ftp/smtp/postgres (banner) + almeno un
+servizio web-exposure tra quelli riscritti (es. MinIO :9000, node_exporter
+:9100, cAdvisor :8080) per confermare i matcher `any`/header/`words`.

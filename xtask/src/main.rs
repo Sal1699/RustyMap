@@ -889,6 +889,18 @@ fn try_a_http(s: &Script, mig: &MigRes) -> Result<SigDraft, String> {
     if c.matches("findings.push").count() != 1 {
         return Err("http-probe: push multipli/zero".into());
     }
+    // The extractor can only model `status(optional) AND all-of[body words]`
+    // at a single path. Scripts that use a disjunction (`||`) or inspect the
+    // response headers cannot be represented faithfully here: emitting their
+    // words as `all_words` silently narrows OR→AND (false negatives), and a
+    // header check mis-maps onto the body. Skip them — these are hand-authored
+    // with `words`/`any`/`part` in `signatures/web-exposure.toml` (Fase 2.4).
+    if c.contains("||") {
+        return Err("http-probe: disgiunzione (||) non modellabile dall'estrattore rigido".into());
+    }
+    if c.contains(".headers") {
+        return Err("http-probe: ispeziona gli header di risposta (non modellato)".into());
+    }
     let path = mig
         .get_path
         .captures(c)
@@ -902,6 +914,13 @@ fn try_a_http(s: &Script, mig: &MigRes) -> Result<SigDraft, String> {
     let words: Vec<String> = mig.body_word.captures_iter(c).filter_map(|m| m.get(1).map(|x| x.as_str().to_lowercase())).collect();
     if status.is_empty() && words.is_empty() {
         return Err("http-probe: nessun check status/body estraibile".into());
+    }
+    // With two or more body words the extractor cannot tell AND from OR (an OR
+    // written as `if !A && !B { continue }` has no literal `||`), and emitting
+    // `all_words` would silently narrow OR→AND. Only a single body word is
+    // unambiguous; multi-word detections are hand-authored in web-exposure.toml.
+    if words.len() > 1 {
+        return Err("http-probe: più parole-chiave nel body, AND/OR non distinguibile".into());
     }
     let desc = meta_get(s, "description");
     let message = mig.push_msg.captures(c).and_then(|m| m.get(1)).map(|x| x.as_str().to_string()).unwrap_or_else(|| desc.clone());
@@ -945,6 +964,22 @@ fn run_sig_migrate(check: bool) -> Result<ExitCode, String> {
         .collect();
     paths.sort();
 
+    // Ids re-authored by hand in web-exposure.toml (Fase 2.4): the rigid
+    // extractor skips their source scripts, but they are NOT "still Rhai" —
+    // they were deleted and replaced by faithful hand signatures. Mark them so
+    // the migration report is accurate.
+    let web_exposure_ids: std::collections::HashSet<String> = {
+        let f = sig_dir.join("web-exposure.toml");
+        match fs::read_to_string(&f) {
+            Ok(text) => Regex::new(r#"(?m)^id = "([^"]+)""#)
+                .unwrap()
+                .captures_iter(&text)
+                .filter_map(|c| c.get(1).map(|m| m.as_str().to_string()))
+                .collect(),
+            Err(_) => std::collections::HashSet::new(),
+        }
+    };
+
     let mut by_cat: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut converted: Vec<(String, String)> = Vec::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
@@ -968,7 +1003,14 @@ fn run_sig_migrate(check: bool) -> Result<ExitCode, String> {
                 converted.push((draft.id.clone(), draft.category.clone()));
                 by_cat.entry(draft.category.clone()).or_default().push(block);
             }
-            Err(reason) => skipped.push((s.file.clone(), reason)),
+            Err(reason) => {
+                let reason = if web_exposure_ids.contains(&meta_id(&s)) {
+                    "ricreata a mano in signatures/web-exposure.toml (Fase 2.4)".to_string()
+                } else {
+                    reason
+                };
+                skipped.push((s.file.clone(), reason));
+            }
         }
     }
 
@@ -1000,7 +1042,10 @@ fn write_migration_md(root: &Path, converted: &[(String, String)], skipped: &[(S
     for (cat, ids) in &by_cat {
         md.push_str(&format!("- **{cat}** ({}): {}\n", ids.len(), ids.join(", ")));
     }
-    md.push_str(&format!("\n## Saltati ({}) — restano Rhai\n\n", skipped.len()));
+    md.push_str(&format!(
+        "\n## Saltati ({}) — restano Rhai (salvo quelli marcati 'ricreata a mano in signatures/web-exposure.toml')\n\n",
+        skipped.len()
+    ));
     let mut reasons: BTreeMap<String, u32> = BTreeMap::new();
     for (_f, r) in skipped {
         *reasons.entry(r.clone()).or_default() += 1;

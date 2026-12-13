@@ -2,14 +2,14 @@
 
 Generato da `cargo xtask sig-migrate`.
 
-## Convertiti (173)
+## Convertiti (163)
 
 - **ai** (1): ollama-exposed
-- **database** (28): aerospike-banner-info, couchbase-exposed, db-arangodb-banner, db-cassandra-banner, db-clickhouse-native, db-cockroach-banner, db-couchdb-banner, db-db2-banner, db-elasticsearch-banner, db-influxdb-banner, db-mariadb-banner, db-memcached-banner, db-mongodb-banner, db-mssql-banner, db-neo4j-banner, db-oracle-tns-banner, db-percona-banner, db-postgres-banner, db-redis-banner, db-rethinkdb-banner, greenplum-banner-info, mongo-express-exposed, questdb-banner-info, riak-banner-info, scylla-banner-info, tarantool-banner-info, timescaledb-banner, vertica-banner-info
+- **database** (26): aerospike-banner-info, db-arangodb-banner, db-cassandra-banner, db-clickhouse-native, db-cockroach-banner, db-couchdb-banner, db-db2-banner, db-elasticsearch-banner, db-influxdb-banner, db-mariadb-banner, db-memcached-banner, db-mongodb-banner, db-mssql-banner, db-neo4j-banner, db-oracle-tns-banner, db-percona-banner, db-postgres-banner, db-redis-banner, db-rethinkdb-banner, greenplum-banner-info, questdb-banner-info, riak-banner-info, scylla-banner-info, tarantool-banner-info, timescaledb-banner, vertica-banner-info
 - **db** (6): clickhouse-native, mongodb-banner, mysql-mariadb, mysql-version-bnr, postgres-banner, redis-version-bnr
 - **dns** (6): dns-bind-banner, dns-coredns-banner, dns-knot-banner, dns-nsd-banner, dns-powerdns-banner, dns-unbound-banner
 - **ftp** (10): ftp-bftpd-banner, ftp-filezilla-banner, ftp-filezilla, ftp-microsoft, ftp-msftpd-banner, ftp-proftpd-detect, ftp-pureftpd-detect, ftp-pyftpdlib-banner, ftp-servu-banner, ftp-vsftpd-detect
-- **http** (15): grafana-3000-exposed, http-apache-banner, http-caddy-banner, http-gunicorn-banner, http-iis-banner, http-jetty-banner, http-kestrel-banner, http-lighttpd-banner, http-nginx-banner, http-openresty-banner, http-tomcat-banner, http-uvicorn-banner, http-vite-dev, http-werkzeug-banner, kibana-5601-exposed
+- **http** (14): grafana-3000-exposed, http-apache-banner, http-caddy-banner, http-gunicorn-banner, http-iis-banner, http-jetty-banner, http-kestrel-banner, http-lighttpd-banner, http-nginx-banner, http-openresty-banner, http-tomcat-banner, http-uvicorn-banner, http-werkzeug-banner, kibana-5601-exposed
 - **ics** (6): bacnet-banner-info, dnp3-banner-info, ethernetip-banner-info, iec104-banner-info, modbus-banner-info, s7-banner-info
 - **imap** (4): imap-courier-banner, imap-cyrus-banner, imap-dovecot-banner, imap-exchange-banner
 - **iot** (3): coap-banner-info, mqtt-mosquitto-banner, mqtt-mosquitto
@@ -17,26 +17,26 @@ Generato da `cargo xtask sig-migrate`.
 - **mail** (3): imap-courier, imap-dovecot, pop3-dovecot
 - **mgmt** (1): vmware-vsphere-8443
 - **misc** (36): amqp-activemq-banner, amqp-rabbitmq-banner, amqp-rabbitmq, docker-registry-banner, finger-exposed, git-daemon-banner, ipp-printer-banner, irc-ircd-banner, irc-ngircd, irc-unrealircd-banner, irc-unrealircd, kafka-banner-info, minecraft-banner-info, mumble-banner-info, nats-banner-info, ntp-banner-detect, ntp-banner-info, pjl-printer-banner, rdp-banner-info, rpcbind-banner-info, rsync-banner-info, rtsp-banner-info, sphinx-banner-info, srt-banner-info, svn-banner-info, teamspeak-banner-info, victoriametrics-banner, vnc-realvnc-banner, vnc-tigervnc-banner, vnc-tightvnc-banner, winrm-banner-info, x11-banner-info, x11-open-detect, xmpp-ejabberd-banner, xmpp-prosody-banner, zookeeper-banner-info
-- **monitoring** (7): cadvisor-exposed, grafana-alloy-exposed, jaeger-ui-exposed, loki-exposed, node-exporter-exposed, signoz-exposed, victoriametrics-exposed
+- **monitoring** (3): grafana-alloy-exposed, loki-exposed, signoz-exposed
 - **pop3** (3): pop3-courier-banner, pop3-dovecot-banner, pop3-qpopper-banner
 - **rdp** (1): rdp-banner-detect
 - **sip** (3): sip-asterisk-banner, sip-freeswitch-banner, sip-kamailio-banner
 - **smtp** (12): smtp-exchange-banner, smtp-exchange-bnr, smtp-exim-banner, smtp-exim-detect, smtp-haraka-banner, smtp-open-helo, smtp-opensmtpd-banner, smtp-postfix-banner, smtp-postfix, smtp-sendmail-banner, smtp-sendmail, smtp-submission-postfix
 - **ssh** (13): ssh-bitvise-banner, ssh-cisco-banner, ssh-cisco-detect, ssh-dropbear-detect, ssh-gitlab-shell-banner, ssh-huawei-detect, ssh-libssh-banner, ssh-libssh, ssh-mikrotik-banner, ssh-mikrotik-detect, ssh-paramiko-banner, ssh-paramiko, ssh-tectia-banner
-- **storage** (2): minio-console-exposed, seaweedfs-exposed
-- **streaming** (1): redpanda-admin-exposed
 - **telnet** (7): telnet-busybox-banner, telnet-busybox, telnet-cisco-banner, telnet-cisco-detect, telnet-hp-banner, telnet-linux-banner, telnet-linux-login
 - **vnc** (1): vnc-version-bnr
 - **voip** (2): sip-asterisk, sip-freeswitch
 
-## Saltati (434) — restano Rhai
+## Saltati (444) — restano Rhai (salvo quelli marcati 'ricreata a mano in signatures/web-exposure.toml')
 
 Per motivo:
 
-- 31× http-probe: URL non `${host.ip}:${p.port}/path`
+- 14× http-probe: URL non `${host.ip}:${p.port}/path`
+- 17× http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - 2× http-probe: nessun check status/body estraibile
 - 268× http-probe: non un singolo http_get (complesso)
 - 5× http-probe: push multipli/zero
+- 10× ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - 85× schema port-state: fuori scope 2.2 (resta Rhai)
 - 15× schema tcp-probe: fuori scope 2.2 (resta Rhai)
 - 3× schema udp-probe: fuori scope 2.2 (resta Rhai)
@@ -47,7 +47,7 @@ Dettaglio file:
 
 - `active-anonymous-ftp.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
 - `active-elasticsearch-version.rhai` — http-probe: push multipli/zero
-- `active-http-title.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `active-http-title.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `active-redis-info.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
 - `activemq-openwire.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `afp-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
@@ -57,6 +57,7 @@ Dettaglio file:
 - `backup-exposed.rhai` — service-reasoner: non è il pattern svc_text banner
 - `bacnet-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `bmc-redfish.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
+- `cadvisor-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `cassandra-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `chargen-service.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `clamav-clamd.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
@@ -67,6 +68,7 @@ Dettaglio file:
 - `cockroachdb-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `cookie-flags-audit.rhai` — service-reasoner: 0 `s.contains` (serve esattamente 1)
 - `coolify-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `couchbase-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `couchdb-native-exp.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `couchdb-no-auth.rhai` — http-probe: non un singolo http_get (complesso)
 - `cups-admin-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
@@ -166,7 +168,7 @@ Dettaglio file:
 - `http-elastichead.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-elasticsearch-cat.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-emby-detect.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-env-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-env-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-etherpad-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-excalidraw-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-exchange-ews.rhai` — http-probe: non un singolo http_get (complesso)
@@ -182,7 +184,7 @@ Dettaglio file:
 - `http-freshrss-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-ghost-admin.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-git-config-file.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-git-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-git-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-gitea-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-gitlab-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-glitchtip-detect.rhai` — http-probe: non un singolo http_get (complesso)
@@ -248,7 +250,7 @@ Dettaglio file:
 - `http-netdata-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-netrc-exposed.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-nextcloud-detect.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-nextjs-detect.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-nextjs-detect.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-nexus-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-nifi-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-nocodb-detect.rhai` — http-probe: non un singolo http_get (complesso)
@@ -258,7 +260,7 @@ Dettaglio file:
 - `http-ntfy-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-observium-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-oidc-config.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-open-dir.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-open-dir.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-opencart-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-openhab-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-openproject-detect.rhai` — http-probe: non un singolo http_get (complesso)
@@ -274,7 +276,7 @@ Dettaglio file:
 - `http-photoprism-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-phpbb-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-phpinfo-exposed.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-phpinfo.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-phpinfo.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-phpipam-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-phpmyadmin-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-phpmyadmin.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
@@ -298,7 +300,7 @@ Dettaglio file:
 - `http-ray-dashboard.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-redash-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-redmine-detect.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-robots.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-robots.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-rocketchat-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-roundcube-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-rstudio-detect.rhai` — http-probe: non un singolo http_get (complesso)
@@ -307,10 +309,10 @@ Dettaglio file:
 - `http-sabnzbd-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-seafile-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-searxng-detect.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-security-txt.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-security-txt.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-semaphore-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-sentry-detect.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-server-status.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-server-status.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-server-tech.rhai` — http-probe: push multipli/zero
 - `http-sharepoint.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-signoz-detect.rhai` — http-probe: non un singolo http_get (complesso)
@@ -327,7 +329,7 @@ Dettaglio file:
 - `http-struts-showcase.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-superset-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-svn-wcdb.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-swagger-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-swagger-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-swagger-ui-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-swagger-ui-html.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-synology-dsm.rhai` — http-probe: non un singolo http_get (complesso)
@@ -351,6 +353,7 @@ Dettaglio file:
 - `http-vcenter-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-vikunja-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-virtualmin-detect.rhai` — http-probe: non un singolo http_get (complesso)
+- `http-vite-dev.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `http-vmware-vcenter.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-vscode-sftp.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-wallabag-detect.rhai` — http-probe: non un singolo http_get (complesso)
@@ -363,7 +366,7 @@ Dettaglio file:
 - `http-whatsupdocker-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-wikijs-detect.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-woodpecker-ci.rhai` — http-probe: non un singolo http_get (complesso)
-- `http-wordpress-detect.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `http-wordpress-detect.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `http-wp-debug-log.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-wp-login.rhai` — http-probe: non un singolo http_get (complesso)
 - `http-wp-user-enum.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
@@ -384,7 +387,8 @@ Dettaglio file:
 - `ipp-cups-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `isakmp-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `iscsi-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
-- `jellyfin-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `jaeger-ui-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
+- `jellyfin-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `jenkins-anonymous.rhai` — service-reasoner: non è il pattern svc_text banner
 - `jetdirect-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `jupyter-no-auth.rhai` — http-probe: non un singolo http_get (complesso)
@@ -397,28 +401,31 @@ Dettaglio file:
 - `ldaps-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `logstash-beats-exp.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `lpd-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
-- `meilisearch-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `meilisearch-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `memcached-info.rhai` — schema udp-probe: fuori scope 2.2 (resta Rhai)
+- `minio-console-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `modbus-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `modern-auth-exposed.rhai` — service-reasoner: non è il pattern svc_text banner
 - `modern-redis-fork-info.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
+- `mongo-express-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `mongodb-no-auth.rhai` — service-reasoner: non è il pattern svc_text banner
 - `mqtt-anonymous.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `msrpc-epmap-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `mssql-default.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `mysql-greeting.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
-- `n8n-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `n8n-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `nacos-exposed.rhai` — http-probe: non un singolo http_get (complesso)
 - `nats-info.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
 - `netbios-dgram-exp.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `netbios-name-svc.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `nfs-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `niagara-fox-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
+- `node-exporter-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `nrpe-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `nsq-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `old-openssh.rhai` — service-reasoner: 0 `s.contains` (serve esattamente 1)
 - `openldap-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
-- `openobserve-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `openobserve-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `openvpn-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `oracle-tns-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `pcanywhere-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
@@ -438,6 +445,7 @@ Dettaglio file:
 - `redis-cluster-bus.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `redis-no-auth.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
 - `redis-sentinel-exp.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
+- `redpanda-admin-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `rethinkdb-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `rexec-service.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `rlogin-service.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
@@ -445,6 +453,7 @@ Dettaglio file:
 - `rsync-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `rtsp-options.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
 - `s7comm-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
+- `seaweedfs-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `sip-options.rhai` — schema udp-probe: fuori scope 2.2 (resta Rhai)
 - `sip-tls-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `smb-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
@@ -457,7 +466,7 @@ Dettaglio file:
 - `spark-master-ui-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
 - `splunkd-mgmt-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `ssdp-upnp-info.rhai` — schema udp-probe: fuori scope 2.2 (resta Rhai)
-- `supabase-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `supabase-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `svn-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `telnet-exposed.rhai` — schema tcp-probe: fuori scope 2.2 (resta Rhai)
 - `tftp-service.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
@@ -468,10 +477,11 @@ Dettaglio file:
 - `upnp-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `uptime-kuma-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
 - `vault-no-auth.rhai` — http-probe: push multipli/zero
+- `victoriametrics-exposed.rhai` — ricreata a mano in signatures/web-exposure.toml (Fase 2.4)
 - `vmware-authd.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `vnc-http-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `vnc-no-auth.rhai` — service-reasoner: non è il pattern svc_text banner
-- `weaviate-exposed.rhai` — http-probe: URL non `${host.ip}:${p.port}/path`
+- `weaviate-exposed.rhai` — http-probe: disgiunzione (||) non modellabile dall'estrattore rigido
 - `winbox-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `winrm-http-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)
 - `winrm-https-exposed.rhai` — schema port-state: fuori scope 2.2 (resta Rhai)

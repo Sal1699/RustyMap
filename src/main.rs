@@ -3620,8 +3620,10 @@ async fn run(mut args: Cli) -> Result<()> {
         }
     }
     // 2.1b: declarative signatures (built-in + --signatures), evaluated like
-    // scripts and merged into the same finding stream. Built-ins are empty
-    // until the 2.2 converter populates them; --signatures loads user sigs now.
+    // scripts and merged into the same finding stream. Built-ins embed the 173
+    // migrated sigs (2.4); --signatures loads additional user sigs. They run
+    // under the same script context the migrated .rhai used to, so behaviour is
+    // at parity now that those scripts are gone.
     {
         let mut sigs = if args.no_builtin_scripts {
             signatures::Signatures::empty()
