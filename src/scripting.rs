@@ -3957,6 +3957,40 @@ mod tests {
         eprintln!("[differential] http parity OK on {} converted signatures", cases.len());
     }
 
+    #[test]
+    fn web_exposure_sigs_no_fp_on_generic_404() {
+        // Regression (lab-found 2026-12-13): the web-exposure sigs are
+        // service-bound, so they probe their paths on EVERY http port. A generic
+        // server (e.g. Apache) returns a 404 whose body reflects the requested
+        // path ("The requested URL /v1/status/ready was not found") — which
+        // contains "ready", so `redpanda-admin-exposed`'s words=["ready"] used to
+        // fire on any Apache. `not_baseline = true` must suppress every match on
+        // the port's 404/baseline. No web-exposure sig may fire here.
+        let _g = NetTestGuard::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
+        if !dir.exists() {
+            return;
+        }
+        let sigs = crate::signatures::Signatures::load_dir(&dir).unwrap();
+        let (port, _c, _r) = serve(|path| {
+            resp(
+                "404 Not Found",
+                &[],
+                &format!("<html><body>The requested URL {path} was not found on this server.</body></html>"),
+            )
+        });
+        let host = host_with_service(port, "http", "");
+        let found = run_signatures(&sigs, std::slice::from_ref(&host), &[]);
+        let web_ids = [
+            "cadvisor-exposed", "node-exporter-exposed", "jaeger-ui-exposed",
+            "victoriametrics-exposed", "couchbase-exposed", "mongo-express-exposed",
+            "http-vite-dev", "minio-console-exposed", "seaweedfs-exposed",
+            "redpanda-admin-exposed",
+        ];
+        let fp: Vec<&str> = found.iter().map(|f| f.title.as_str()).filter(|t| web_ids.contains(t)).collect();
+        assert!(fp.is_empty(), "web-exposure sigs fired on a generic reflecting-404 server (FP): {fp:?}");
+    }
+
     // ── 2.1b signature evaluation against a live (loopback) server ────────
     #[test]
     fn run_signatures_against_live_server() {

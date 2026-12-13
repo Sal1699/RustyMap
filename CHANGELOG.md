@@ -45,6 +45,12 @@ Fase 2 — da codice a firme dichiarative:
   ora salta i pattern che non può rappresentare (disgiunzione / header /
   multi-parola) invece di convertirli male. Gate banner sig-only 159/159, http
   14/14.
+- **2.4 fix (lab Kali 2026-12-13):** le firme web-exposure sono service-bound e
+  sondano i loro path su ogni porta http; un `words` corto poteva matchare il
+  path riflesso nel 404 di un web server generico (`redpanda-admin-exposed` →
+  `words=["ready"]` scattava su `/v1/status/ready` nel 404 di Apache). Aggiunto
+  `not_baseline = true` a tutte le leaf web-exposure (sopprime i match sul
+  404/baseline della porta) + test di regressione `web_exposure_sigs_no_fp_on_generic_404`.
 
 Flag nuovi: `--script-unsafe-scope`, `--script-timeout`, `--script-concurrency`,
 `--signatures`; `--script-arg http.follow/http.max_body/http.useragent/

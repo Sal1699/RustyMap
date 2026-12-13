@@ -382,3 +382,20 @@ ritrovare di default le stesse famiglie di finding di prima (quando giravano
 come `.rhai`). Target utili: redis/ssh/ftp/smtp/postgres (banner) + almeno un
 servizio web-exposure tra quelli riscritti (es. MinIO :9000, node_exporter
 :9100, cAdvisor :8080) per confermare i matcher `any`/header/`words`.
+
+### Lab Kali 2.4 (2026-12-13) — PASS con 1 bug trovato+corretto
+
+| Test | Esito | Note |
+|------|-------|------|
+| MSF2+DVWA default-scan (no `--signatures`) | PASS | 10 finding script + 5 firma (banner) |
+| `node-exporter-exposed` su node_exporter reale | PASS | firma `web-exposure.toml` OK |
+| `redpanda-admin-exposed` | **FP → FIXED** | matchava su qualsiasi Apache: `words=["ready"]` service-bound trovava "ready" nel path `/v1/status/ready` riflesso nel corpo del 404 (MSF2:80 ecc.) |
+
+**Fix (dev-box, stesso giorno):** aggiunto `not_baseline = true` a tutte le leaf
+delle 10 firme `web-exposure.toml` — il guard soft-404 (Fase 1.4) sopprime i
+match sul 404/baseline della porta, quindi la firma non scatta sul 404 di un web
+server generico ma scatta sull'endpoint esposto reale (non-404). Regressione
+bloccata da `web_exposure_sigs_no_fp_on_generic_404` (server che 404-a-tutto e
+riflette il path → 0 FP web-exposure); positivo http 14/14 ancora verde; suite
+806. **NEEDS-KALI re-check:** redpanda non scatta su Apache + scatta su un
+Redpanda reale (`:9644 /v1/status/ready`).

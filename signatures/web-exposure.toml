@@ -7,6 +7,13 @@
 # Qui sono scritte fedelmente con `words` (= OR), `any`, `part`, e lo `status`
 # ripristinato, così la firma scatta ogni volta che scattava lo script `.rhai`
 # originale (verificato da `differential_all_http_sigs_fire_on_content`).
+#
+# `not_baseline = true` su OGNI leaf: queste firme sono service-bound (girano su
+# ogni porta http, non più sulla porta fissa del vecchio script), quindi sondano
+# path come `/v1/status/ready` anche su web server generici. Senza il guard un
+# `words` corto (es. "ready") matcherebbe il path riflesso nel corpo del 404 di
+# Apache → falso positivo. `not_baseline` sopprime i match sul 404/baseline della
+# porta (soft-404 di Fase 1.4): un endpoint esposto reale non è il 404 generico.
 
 [[sig]]
 id = "cadvisor-exposed"
@@ -21,7 +28,7 @@ service = ["http"]
 ports_hint = [8080]
 message = "cAdvisor metrics exposed — leaks running containers, images and resource usage"
 [sig.match]
-all = [{ path = "/metrics", status = [200], words = ["container_cpu_usage_seconds_total", "cadvisor_version_info"] }]
+all = [{ path = "/metrics", status = [200], not_baseline = true, words = ["container_cpu_usage_seconds_total", "cadvisor_version_info"] }]
 
 [[sig]]
 id = "node-exporter-exposed"
@@ -36,7 +43,7 @@ service = ["http"]
 ports_hint = [9100]
 message = "node_exporter /metrics exposed — leaks host inventory, mounts, users, kernel/uptime"
 [sig.match]
-all = [{ path = "/metrics", status = [200], words = ["node_cpu_seconds_total", "node_exporter_build_info"] }]
+all = [{ path = "/metrics", status = [200], not_baseline = true, words = ["node_cpu_seconds_total", "node_exporter_build_info"] }]
 
 [[sig]]
 id = "jaeger-ui-exposed"
@@ -51,7 +58,7 @@ service = ["http"]
 ports_hint = [16686]
 message = "Jaeger UI exposed — traces leak internal service names, URLs and payload fragments"
 [sig.match]
-all = [{ path = "/search", words = ["jaeger ui", "jaeger"] }]
+all = [{ path = "/search", not_baseline = true, words = ["jaeger ui", "jaeger"] }]
 
 [[sig]]
 id = "victoriametrics-exposed"
@@ -66,7 +73,7 @@ service = ["http"]
 ports_hint = [8428]
 message = "VictoriaMetrics open — metrics and label cardinality are queryable without auth"
 [sig.match]
-all = [{ path = "/api/v1/status/tsdb", status = [200], words = ["\"status\"", "seriescountbymetricname"] }]
+all = [{ path = "/api/v1/status/tsdb", status = [200], not_baseline = true, words = ["\"status\"", "seriescountbymetricname"] }]
 
 [[sig]]
 id = "couchbase-exposed"
@@ -81,7 +88,7 @@ service = ["http"]
 ports_hint = [8091, 8092]
 message = "Couchbase management interface exposed"
 [sig.match]
-all = [{ path = "/pools", words = ["couchbase", "implementationversion"] }]
+all = [{ path = "/pools", not_baseline = true, words = ["couchbase", "implementationversion"] }]
 
 [[sig]]
 id = "mongo-express-exposed"
@@ -96,7 +103,7 @@ service = ["http"]
 ports_hint = [80, 8081, 8082]
 message = "Mongo Express admin UI reachable without authentication — full MongoDB access"
 [sig.match]
-all = [{ path = "/", status = [200], words = ["mongo express", "mongoexpress"] }]
+all = [{ path = "/", status = [200], not_baseline = true, words = ["mongo express", "mongoexpress"] }]
 
 [[sig]]
 id = "http-vite-dev"
@@ -111,7 +118,7 @@ service = ["http"]
 ports_hint = [80, 3000, 5173]
 message = "Vite dev server exposed — HMR/source is reachable; never run dev servers on public interfaces"
 [sig.match]
-all = [{ path = "/@vite/client", status = [200], words = ["createhotcontext", "vite"] }]
+all = [{ path = "/@vite/client", status = [200], not_baseline = true, words = ["createhotcontext", "vite"] }]
 
 [[sig]]
 id = "minio-console-exposed"
@@ -127,8 +134,8 @@ ports_hint = [9000, 9001]
 message = "MinIO endpoint reachable — verify buckets aren't public and default minioadmin creds are changed"
 [sig.match]
 any = [
-  { path = "/minio/health/live", status = [200] },
-  { path = "/minio/health/live", part = "header", words = ["minio"] },
+  { path = "/minio/health/live", status = [200], not_baseline = true },
+  { path = "/minio/health/live", part = "header", not_baseline = true, words = ["minio"] },
 ]
 
 [[sig]]
@@ -145,8 +152,8 @@ ports_hint = [8080, 8888, 9333]
 message = "SeaweedFS endpoint reachable — verify the filer/volume servers aren't publicly writable"
 [sig.match]
 any = [
-  { path = "/cluster/status", part = "all", words = ["seaweedfs"] },
-  { path = "/cluster/status", words = ["\"leader\""] },
+  { path = "/cluster/status", part = "all", not_baseline = true, words = ["seaweedfs"] },
+  { path = "/cluster/status", not_baseline = true, words = ["\"leader\""] },
 ]
 
 [[sig]]
@@ -163,6 +170,6 @@ ports_hint = [9644]
 message = "Redpanda admin API reachable — cluster config/brokers exposed; restrict the admin listener"
 [sig.match]
 any = [
-  { path = "/v1/status/ready", status = [200] },
-  { path = "/v1/status/ready", words = ["ready"] },
+  { path = "/v1/status/ready", status = [200], not_baseline = true },
+  { path = "/v1/status/ready", not_baseline = true, words = ["ready"] },
 ]
